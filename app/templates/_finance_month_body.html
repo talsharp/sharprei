@@ -3,7 +3,7 @@
 {% if not fm %}
 <div class="card">
   <h3>No data for {{ month.strftime('%B %Y') }} yet</h3>
-  <p class="muted">Start this month to add its expenses and leads. Last month's recurring vendors are copied in automatically.</p>
+  <p class="muted">Start this month to add its expenses and leads. It starts empty - upload the month's card statement and add anything else by hand.</p>
   <form method="post" action="/finance/month/start">
     <input type="hidden" name="month" value="{{ key }}">
     <button type="submit">Start {{ month.strftime('%B %Y') }}</button>
@@ -139,15 +139,6 @@
   {% endfor %}
 {% endmacro %}
 
-{% if not wholesale_expenses %}
-<div class="card" style="border-color:#B5D4F4; background:#F4F9FE;">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-    <div><strong>No wholesale expenses yet.</strong> <span class="muted">Copy in your recurring vendors with the amounts from the last month that had them, then adjust what changed.</span></div>
-    <button type="button" hx-post="/finance/month/{{ key }}/copy-recurring" hx-target="#month-body" hx-swap="outerHTML">Copy recurring expenses</button>
-  </div>
-</div>
-{% endif %}
-
 <div class="channel-filter" id="channel-filter">
   <span class="muted" style="font-size:13px;">Show:</span>
   <button type="button" class="filter-chip active" data-channel="">All</button>
@@ -161,17 +152,20 @@
     <thead><tr><th>Vendor</th><th>Channel</th><th>Amount</th><th>Description</th><th></th></tr></thead>
     <tbody>
       {{ expense_rows(wholesale_expenses) }}
+      {% set av = add_values or {} %}
+      {% set add_channel = av.channel or 'shared' %}
       <tr class="add-row">
-        <td><input type="text" name="vendor_name" list="vendor-list" placeholder="Vendor" style="width:150px;" onchange="fillVendorChannel(this)" required></td>
+        <td><input type="text" name="vendor_name" list="vendor-list" placeholder="Vendor (pick or type new)" style="width:180px;{% if add_error %} border-color:#E24B4A;{% endif %}" onchange="fillVendorChannel(this)" onkeydown="addRowEnter(event)" required {% if add_error %}autofocus{% endif %}></td>
         <td>
           <select name="channel">
-            {% for k, label in CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if k == 'shared' else '' }}>{{ label }}</option>{% endfor %}
+            {% for k, label in CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if k == add_channel else '' }}>{{ label }}</option>{% endfor %}
           </select>
         </td>
-        <td><input type="number" step="any" name="amount" placeholder="0" style="width:100px;"></td>
-        <td><input type="text" name="description" placeholder="Optional note" style="width:100%; min-width:220px;"></td>
-        <td style="text-align:right;"><button type="button" class="small" hx-post="/finance/month/{{ key }}/expenses/new" hx-include="closest tr" hx-target="#month-body" hx-swap="outerHTML">Add</button></td>
+        <td><input type="number" step="any" name="amount" placeholder="0" value="{{ av.amount or '' }}" style="width:100px;" onkeydown="addRowEnter(event)"></td>
+        <td><input type="text" name="description" placeholder="Optional note" value="{{ av.description or '' }}" style="width:100%; min-width:220px;" onkeydown="addRowEnter(event)"></td>
+        <td style="text-align:right;"><button type="button" class="small add-expense-btn" hx-post="/finance/month/{{ key }}/expenses/new" hx-include="closest tr" hx-target="#month-body" hx-swap="outerHTML">Add</button></td>
       </tr>
+      {% if add_error %}<tr><td colspan="5" style="color:#A32D2D; font-size:13px; padding-top:0;">{{ add_error }}</td></tr>{% endif %}
     </tbody>
   </table>
   <p class="muted" style="font-size:12px; margin:10px 0 0;">Pick a vendor from the list and its usual channel fills in. A new vendor name is saved automatically. Choose "General" for costs that aren't wholesale - they'll move to the section below.</p>

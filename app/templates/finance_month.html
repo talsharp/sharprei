@@ -11,7 +11,7 @@
       {% endfor %}
     </select>
   </div>
-  <form method="post" action="/finance/month/start" style="display:flex; gap:8px; align-items:center;" title="Creates the month and copies in last month's recurring vendors with their amounts - then just adjust what changed.">
+  <form method="post" action="/finance/month/start" style="display:flex; gap:8px; align-items:center;" title="Creates the month, empty. Upload its card statement and add anything else by hand.">
     <input type="month" name="month" value="{{ next_new_month.strftime('%Y-%m') }}" required>
     <button type="submit">Start new month</button>
   </form>
@@ -22,6 +22,12 @@
 <script>
 function toggleRowEdit(id) {
   document.getElementById('exp-' + id).classList.toggle('editing');
+}
+function addRowEnter(e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  var btn = e.target.closest('tr').querySelector('.add-expense-btn');
+  if (btn) btn.click();
 }
 function fillVendorChannel(input) {
   var opt = document.querySelector('#vendor-list option[value="' + CSS.escape(input.value) + '"]');

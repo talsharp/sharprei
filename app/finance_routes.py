@@ -26,7 +26,6 @@ from app.finance import (
     build_month_summaries,
     build_totals,
     channel_vendors,
-    copy_recurring,
     get_or_create_vendor,
     next_month,
     parse_month_key,
@@ -202,16 +201,6 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         db.commit()
         return RedirectResponse(f"/finance/month/{m:%Y-%m}", status_code=303)
 
-    @router.post("/month/{key}/copy-recurring")
-    def finance_month_copy_recurring(request: Request, key: str, db: Session = Depends(get_db)):
-        month = parse_month_key(key)
-        fm = db.query(FinanceMonth).filter(FinanceMonth.month == month).first()
-        if fm:
-            copy_recurring(db, fm)
-            db.commit()
-            db.refresh(fm)
-        return _month_body(request, db, month)
-
     @router.post("/month/{key}/leads")
     def finance_month_leads(
         request: Request,
@@ -248,6 +237,13 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     ):
         month = parse_month_key(key)
         fm = db.query(FinanceMonth).filter(FinanceMonth.month == month).first()
+        if fm and not vendor_name.strip():
+            # Keep what was typed and say what's missing, instead of silently doing nothing.
+            if _is_htmx(request):
+                context = _month_context(request, db, month)
+                context["add_error"] = "Type a vendor name - pick one from the list or type a new one and it's saved."
+                context["add_values"] = {"amount": amount, "channel": channel, "description": description}
+                return templates.TemplateResponse("_finance_month_body.html", context)
         if fm and vendor_name.strip():
             vendor = get_or_create_vendor(db, vendor_name, channel)
             db.add(

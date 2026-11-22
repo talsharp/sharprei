@@ -387,46 +387,15 @@ def get_or_create_vendor(db: Session, name: str, channel: Optional[str] = None) 
     return vendor
 
 
-def copy_recurring(db: Session, fm: FinanceMonth) -> Optional[FinanceMonth]:
-    """Copies recurring vendors' expenses (with their amounts) from the most
-    recent earlier month that has any, skipping vendors already in this month.
-    Returns the month copied from, or None."""
-    source = (
-        db.query(FinanceMonth)
-        .join(FinanceExpense)
-        .join(Vendor)
-        .filter(FinanceMonth.month < fm.month, Vendor.recurring.is_(True))
-        .order_by(FinanceMonth.month.desc())
-        .first()
-    )
-    if not source:
-        return None
-    already = {e.vendor_id for e in fm.expenses}
-    for e in source.expenses:
-        if e.vendor.recurring and e.vendor_id not in already:
-            db.add(
-                FinanceExpense(
-                    finance_month_id=fm.id,
-                    vendor_id=e.vendor_id,
-                    amount=e.amount,
-                    channel=e.channel,
-                    description=f"Copied from {source.month:%B} - replaced when this month's card statement is added",
-                    source="recurring_copy",
-                )
-            )
-    return source
-
-
 def start_month(db: Session, month: date) -> FinanceMonth:
-    """Creates the month (if new) pre-filled with the recurring vendors from
-    the latest month that has them, so a new month is mostly checking amounts."""
+    """Creates the month (if new), empty. Expenses come from the month's card
+    statement plus anything added by hand - nothing is copied from last month."""
     existing = db.query(FinanceMonth).filter(FinanceMonth.month == month).first()
     if existing:
         return existing
     fm = FinanceMonth(month=month)
     db.add(fm)
     db.flush()
-    copy_recurring(db, fm)
     return fm
 
 
