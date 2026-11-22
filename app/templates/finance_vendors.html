@@ -5,7 +5,7 @@
 <div class="top-actions">
   <div>
     <h2 class="page-title">Vendors</h2>
-    <p class="page-subtitle">Each vendor's usual channel, and whether it's copied into every new month</p>
+    <p class="page-subtitle">Each vendor's usual channel</p>
   </div>
 </div>
 
@@ -16,14 +16,13 @@
     <select name="default_channel">
       {% for k, label in CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if k == 'shared' else '' }}>{{ label }}</option>{% endfor %}
     </select>
-    <label style="display:flex; gap:6px; align-items:center;"><input type="checkbox" name="recurring" value="1"> Recurring</label>
     <button type="submit">Add vendor</button>
   </form>
 </div>
 
 <table class="sticky-table">
   <thead>
-    <tr><th>Vendor</th><th>Default channel</th><th title="Recurring vendors are copied (with last month's amount) into each new month">Recurring</th><th>Months used</th><th>Last amount</th><th>Total spent</th><th></th></tr>
+    <tr><th>Vendor</th><th>Default channel</th><th>Months used</th><th>Last amount</th><th>Total spent</th><th></th></tr>
   </thead>
   <tbody>
     {% for v in vendors %}

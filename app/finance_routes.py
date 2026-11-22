@@ -704,12 +704,10 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     def finance_vendor_new(
         name: str = Form(...),
         default_channel: str = Form("shared"),
-        recurring: Optional[str] = Form(None),
         db: Session = Depends(get_db),
     ):
         if name.strip():
-            vendor = get_or_create_vendor(db, name, default_channel)
-            vendor.recurring = bool(recurring)
+            get_or_create_vendor(db, name, default_channel)
             db.commit()
         return RedirectResponse("/finance/vendors", status_code=303)
 
@@ -719,7 +717,6 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         vendor_id: int,
         name: str = Form(""),
         default_channel: str = Form("shared"),
-        recurring: Optional[str] = Form(None),
         db: Session = Depends(get_db),
     ):
         vendor = db.get(Vendor, vendor_id)
@@ -733,7 +730,6 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
                 error = f'"{new_name}" already exists'
             if default_channel in CHANNELS:
                 vendor.default_channel = default_channel
-            vendor.recurring = bool(recurring)
             db.commit()
         if _is_htmx(request) and vendor:
             return templates.TemplateResponse(

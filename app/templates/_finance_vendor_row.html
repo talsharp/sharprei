@@ -10,7 +10,6 @@
       {% for k, label in CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if k == v.default_channel else '' }}>{{ label }}</option>{% endfor %}
     </select>
   </td>
-  <td><input type="checkbox" name="recurring" value="1" {{ 'checked' if v.recurring else '' }} aria-label="Recurring"></td>
   <td>{{ st.get('count', 0) }}</td>
   <td>{{ fx.money(st.get('last_amount')) }}{% if st.get('last_month') %} <span class="muted">({{ st.get('last_month').strftime('%b %Y') }})</span>{% endif %}</td>
   <td>{{ fx.money(st.get('total', 0)) }}</td>
