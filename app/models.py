@@ -34,6 +34,13 @@ class RunType(str, enum.Enum):
 # this as a real date - always display "--" and exclude it from date math.
 UNSET_DATE = date(1900, 1, 1)
 
+# SMS campaigns are kept per platform/season (Tal, 2026-11-29). Every round sent
+# with Launch Control (Sept 2025 - Nov 2026) is the frozen "Launch Control 2026"
+# archive; new rounds belong to the current campaign. How the new one is counted
+# and shown is decided once Tal has tried Smarter Contact.
+ARCHIVED_SMS_CAMPAIGN = "Launch Control 2026"
+CURRENT_SMS_CAMPAIGN = "Smarter Contact 26-27"
+
 
 class Neighborhood(Base):
     __tablename__ = "neighborhoods"
@@ -131,6 +138,7 @@ class CampaignRun(Base):
     # Still sending (the VA's "Month Finished" = ONGOING). run_date is the
     # finished month once there is one; while ongoing the zip is on Watchlist.
     ongoing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    campaign: Mapped[str] = mapped_column(String(60), default=CURRENT_SMS_CAMPAIGN, server_default=ARCHIVED_SMS_CAMPAIGN)
     import_batch_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("import_batches.id"), nullable=True
     )

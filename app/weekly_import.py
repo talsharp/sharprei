@@ -18,6 +18,10 @@ A zip's follow-up "round number" isn't a stored column anywhere else in the
 app (see app/followups.py) - it's purely "the Nth follow-up CampaignRun for
 that zip, in (run_date, id) order". "Follow up 2" in the workbook means "the
 2nd such row for that zip", matching that same implicit ordering.
+
+Only rounds of the current SMS campaign are matched and updated; the Launch
+Control 2026 rounds are a frozen archive (Tal, 2026-11-29), so an upload
+never changes them - new rounds are created in the current campaign instead.
 """
 
 import re
@@ -31,7 +35,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.database import UPLOAD_ROOT
-from app.models import UNSET_DATE, CampaignRun, RunType, ZipCode, ZipStatus
+from app.models import CURRENT_SMS_CAMPAIGN, UNSET_DATE, CampaignRun, RunType, ZipCode, ZipStatus
 
 UPLOAD_DIR = UPLOAD_ROOT
 
@@ -218,7 +222,8 @@ def build_plan(db: Session, sheets: Dict[str, pd.DataFrame]) -> List[RowChange]:
             if zc:
                 count = (
                     db.query(CampaignRun)
-                    .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.follow_up)
+                    .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.follow_up,
+                            CampaignRun.campaign == CURRENT_SMS_CAMPAIGN)
                     .count()
                 )
             planned_follow_up_count[zip_val] = count
@@ -256,7 +261,8 @@ def build_plan(db: Session, sheets: Dict[str, pd.DataFrame]) -> List[RowChange]:
                 if zc:
                     existing = (
                         db.query(CampaignRun)
-                        .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.initial)
+                        .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.initial,
+                                CampaignRun.campaign == CURRENT_SMS_CAMPAIGN)
                         .order_by(CampaignRun.id)
                         .first()
                     )
@@ -285,7 +291,8 @@ def build_plan(db: Session, sheets: Dict[str, pd.DataFrame]) -> List[RowChange]:
                 if zc:
                     existing_runs = (
                         db.query(CampaignRun)
-                        .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.follow_up)
+                        .filter(CampaignRun.zip_code_id == zc.id, CampaignRun.run_type == RunType.follow_up,
+                            CampaignRun.campaign == CURRENT_SMS_CAMPAIGN)
                         .all()
                     )
                     existing_runs.sort(key=lambda r: (r.run_date, r.id))

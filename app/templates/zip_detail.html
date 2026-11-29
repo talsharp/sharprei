@@ -213,7 +213,7 @@
   <table>
     <thead>
       <tr>
-        <th title="The month the campaign finished. Tick Ongoing while it's still sending - the zip stays on Watchlist until it has a finished month.">Finished</th><th>Type</th><th>SMS</th><th>Replies</th><th>Leads</th><th>Warm</th><th>Drip</th><th>Opt-out</th><th>Deals</th><th></th>
+        <th title="The month the campaign finished. Tick Ongoing while it's still sending - the zip stays on Watchlist until it has a finished month.">Finished</th><th>Campaign</th><th>Type</th><th>SMS</th><th>Replies</th><th>Leads</th><th>Warm</th><th>Drip</th><th>Opt-out</th><th>Deals</th><th></th>
       </tr>
     </thead>
     <tbody>
@@ -223,6 +223,7 @@
           <input type="month" name="run_date" value="{{ '' if run.run_date == UNSET_DATE else run.run_date.strftime('%Y-%m') }}" placeholder="--" style="width:130px;">
           <label class="muted" style="display:flex; gap:4px; align-items:center; font-size:12px; margin-top:4px;"><input type="checkbox" name="ongoing" value="1" {{ 'checked' if run.ongoing }}> Ongoing</label>
         </td>
+        <td><span class="campaign-tag" title="{{ 'Archived - sent with Launch Control' if run.campaign == 'Launch Control 2026' else '' }}">{{ run.campaign }}</span></td>
         <td>
           <select name="run_type">
             <option value="initial" {{ "selected" if run.run_type == "initial" else "" }}>Initial</option>
@@ -255,7 +256,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="11" class="muted" style="text-align:center; padding:20px;">No runs yet for this zip code</td></tr>
+      <tr><td colspan="12" class="muted" style="text-align:center; padding:20px;">No runs yet for this zip code</td></tr>
       {% endfor %}
     </tbody>
   </table>
