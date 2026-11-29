@@ -171,6 +171,9 @@ class Property(Base):
     estimated_value: Mapped[Optional[float]] = mapped_column(Numeric(12, 2), nullable=True)
     rent_price: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True)
     tenant_move_in_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # The house is visited every 6 months: the next visit is due 6 months after
+    # the later of this and the move-in date (a new tenant restarts the clock).
+    last_visit_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     account_balance: Mapped[Optional[float]] = mapped_column(Numeric(12, 2), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Utility providers (the tenant pays them; kept for reference).

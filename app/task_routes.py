@@ -2,12 +2,13 @@
 
 Groups are fixed weekdays (Sunday first) plus "Later" - names, not dates, so a
 task stays on its day until it's dragged elsewhere. Deal tasks show here too,
-on their date's day this week (see app/task_logic.py). Deleting a task, or
+on their date's day this week, and so does a board task once it's given a date
+(see app/task_logic.py). Deleting a task, or
 "Clear done", keeps it 3 days in "Recently deleted".
 """
 
 from collections import OrderedDict
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import RedirectResponse
@@ -19,7 +20,7 @@ from app.database import get_db
 from app.finance import local_today
 from app.models import Task, TaskLabel, TaskStatus, WholesaleDeal
 from app.task_logic import (
-    WEEK_KEYS, board_day, date_for_day, day_key, live_tasks, place_by_date, purge_deleted, set_due_date,
+    WEEK_KEYS, board_day, date_for_day, day_key, is_dated, live_tasks, place_by_date, purge_deleted, set_due_date,
     soft_delete,
 )
 
@@ -36,7 +37,7 @@ DAYS = OrderedDict(
     ]
 )
 
-# The groups shown: the days, then Upcoming (deal tasks dated after this week -
+# The groups shown: the days, then Upcoming (tasks dated after this week -
 # they move into their day by themselves; nothing is dragged into it), then Later.
 GROUPS = OrderedDict(list(DAYS.items())[:-1] + [("upcoming", "Upcoming"), ("later", "Later")])
 
@@ -69,13 +70,23 @@ def _ago(when: datetime) -> str:
 
 
 def _move_to_day(db: Session, task: Task, day: str, today) -> None:
-    """A deal task's day is its date: moving it changes the date (Later = no date)."""
-    if task.deal_id:
+    """A dated task's day is its date: moving it changes the date (Later = no date).
+    A board task without a date just changes its fixed day."""
+    if is_dated(task):
         if board_day(task, today) != day:
             set_due_date(db, task, date_for_day(day, today))
         task.board_hidden = False
+        if not task.deal_id:
+            task.day = day
     else:
         task.day = day
+
+
+def _parse_date(value: str):
+    try:
+        return date.fromisoformat(value.strip()) if value and value.strip() else None
+    except ValueError:
+        return None
 
 
 def build_router(templates: Jinja2Templates) -> APIRouter:
@@ -216,16 +227,26 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             deal_id = _int_or_none(form["deal_id"])
             deal = db.get(WholesaleDeal, deal_id) if deal_id else None
             if deal and deal.id != task.deal_id:
-                if not task.deal_id:  # a board task joins a deal: its day becomes its date
+                if not task.deal_id and not task.due_date:  # a board task joins a deal: its day becomes its date
                     task.due_date = date_for_day(task.day, today)
                 task.deal_id = deal.id
                 place_by_date(db, task)
-            elif not deal and task.deal_id:  # back to a plain board task, on the same day
+            elif not deal and task.deal_id:  # back to a plain board task - it keeps its date
                 day = board_day(task, today)
                 task.day = day if day in WEEK_KEYS else "later"
                 task.deal_id = None
-                task.due_date = None
                 task.board_hidden = False
+        if "due_date" in form:
+            due = _parse_date(form["due_date"])
+            if due != task.due_date:
+                if not due and not task.deal_id:
+                    # A board task losing its date stays on the day it's showing on this week.
+                    day = board_day(task, today)
+                    task.day = day if day in WEEK_KEYS else "later"
+                set_due_date(db, task, due)
+                task.board_hidden = False
+                last = db.query(func.max(Task.position)).scalar()
+                task.position = (last or 0) + 1
         if "day" in form and form["day"] in DAYS and form["day"] != board_day(task, today):
             _move_to_day(db, task, form["day"], today)
             last = db.query(func.max(Task.position)).scalar()

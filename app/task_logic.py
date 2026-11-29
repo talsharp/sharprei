@@ -1,12 +1,14 @@
 """
 Rules shared by the Tasks board and the deal pages (Tal's spec, 2026-11-01).
 
-Deal tasks live on the board too:
-- their day on the board comes from their date within this Sun–Sat week;
+Deal tasks live on the board too, and so does any board task given a date
+(Tal, 2026-11-29) - a dated task works exactly like a deal task:
+- its day on the board comes from its date within this Sun–Sat week;
   later dates = Upcoming (sorted by date, shown with the date), no date = Later;
   late (not done) = today's column.
 - moving one to another day on the board sets its date to that day this week;
   moving it to Later removes the date.
+A board task without a date keeps its fixed weekday (or Later) as before.
 In the deal's own list Tal sets the order by dragging. A new task, or one whose
 date changes, is placed by its date among the others; done tasks stay put.
 
@@ -42,15 +44,20 @@ def date_for_day(day: str, today: date) -> Optional[date]:
     return week_start(today) + timedelta(days=WEEK_KEYS.index(day))
 
 
+def is_dated(task: Task) -> bool:
+    """Its day on the board comes from a date: deal tasks always, board tasks once given a date."""
+    return bool(task.deal_id or task.due_date)
+
+
 def days_late(task: Task, today: date) -> int:
-    if task.deal_id and task.due_date and not task.is_done and task.due_date < today:
+    if task.due_date and not task.is_done and task.due_date < today:
         return (today - task.due_date).days
     return 0
 
 
 def board_day(task: Task, today: date) -> Optional[str]:
     """Which group the task shows in on the board, or None = not on the board."""
-    if not task.deal_id:
+    if not is_dated(task):
         return task.day if task.day in WEEK_KEYS + ["later"] else "later"
     if task.board_hidden:
         return None
@@ -60,7 +67,9 @@ def board_day(task: Task, today: date) -> Optional[str]:
         return day_key(today)
     start = week_start(today)
     if task.due_date < start:
-        return None  # done in an earlier week
+        # Done in an earlier week: a deal task leaves the board (the deal keeps
+        # it); a board task waits crossed out in today's group for "Clear done".
+        return None if task.deal_id else day_key(today)
     if task.due_date > start + timedelta(days=6):
         return "upcoming"
     return day_key(task.due_date)
@@ -142,6 +151,16 @@ def open_filter():
     """SQL filter: status not marked as done (or no status)."""
     return or_(Task.status_id.is_(None), Task.status_id.in_(
         TaskStatus.__table__.select().with_only_columns(TaskStatus.id).where(TaskStatus.is_done.is_(False))))
+
+
+def due_board_tasks(db: Session) -> List[Task]:
+    """Board tasks (not deal tasks) with a date that's today or passed, not done."""
+    return (
+        live_tasks(db)
+        .filter(Task.deal_id.is_(None), Task.due_date.isnot(None), Task.due_date <= local_today(), open_filter())
+        .order_by(Task.due_date, Task.position, Task.id)
+        .all()
+    )
 
 
 def due_tasks(db: Session) -> List[Task]:

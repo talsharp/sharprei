@@ -8,6 +8,33 @@
   </div>
 </div>
 
+{% if visit %}
+<div class="visit-banner visit-{{ visit.state }}" id="visit-banner">
+  <div class="visit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></div>
+  <div class="visit-text">
+    <strong>{{ visit.label }}</strong>
+    <span class="muted">{{ visit.since_text }} · due every 6 months{% if visit.state != 'ok' %} · {{ visit.due.strftime('%b %d, %Y') }}{% endif %}</span>
+  </div>
+  <div class="visit-actions">
+    <form hx-post="/rentals/{{ prop.id }}/visit" hx-target="#property-header" hx-swap="outerHTML">
+      <input type="hidden" name="back" value="header">
+      <button type="submit" class="{{ '' if visit.state != 'ok' else 'secondary' }} small">✓ Visited today</button>
+    </form>
+    <span class="muted visit-or">or</span>
+    <form hx-post="/rentals/{{ prop.id }}/visit" hx-target="#property-header" hx-swap="outerHTML">
+      <input type="hidden" name="back" value="header">
+      <input type="date" name="visit_date" class="visit-date" aria-label="Visit date" required>
+      <button type="submit" class="secondary small" title="Save the date you visited">Save date</button>
+    </form>
+  </div>
+</div>
+{% elif prop.is_occupied %}
+<div class="visit-banner visit-ok">
+  <div class="visit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></div>
+  <div class="visit-text"><strong>House visits</strong><span class="muted">Add the tenant's move-in date below to start the 6-month visit reminder.</span></div>
+</div>
+{% endif %}
+
 <div class="grid-2">
   <div class="card">
     <h3>Property Details</h3>
@@ -54,6 +81,10 @@
       <div class="form-row">
         <label>Tenant Move-in Date</label>
         <input type="date" name="tenant_move_in_date" value="{{ prop.tenant_move_in_date if prop.tenant_move_in_date else '' }}">
+      </div>
+      <div class="form-row">
+        <label>Last Visit - the next one is due 6 months later</label>
+        <input type="date" name="last_visit_date" value="{{ prop.last_visit_date if prop.last_visit_date else '' }}">
       </div>
       <div class="form-row">
         <label>Account Balance ($) - reserved for this property's expenses</label>
@@ -117,12 +148,12 @@
       <div class="stat" title="Taxes paid at closing: {{ rm.money(prop.taxes_at_closing|float) }}&#10;Insurance paid at closing: {{ rm.money(prop.insurance_at_closing|float) }}&#10;&#10;One-time ownership costs - not part of All-In Cost. Counted in the yield, spread over the first 12 months of ownership."><div class="value">{{ rm.money(prop.upfront_costs) }}</div><div class="label">Upfront Costs</div></div>
       <div class="stat" title="Manually set - money you've set aside for this property's expenses."><div class="value">{{ rm.money(prop.account_balance) }}</div><div class="label">Account Balance</div></div>
       <div class="stat" title="How many months of income/expense data have been recorded below."><div class="value">{{ py.months_recorded }}</div><div class="label">Months Recorded</div></div>
-      <div class="stat" title="Annual Rent × 55% ÷ All-In Cost. Projected once the property is past its first-year move-in costs - not based on your actual recorded months.">
+      <div class="stat" title="Annual Rent × 50% ÷ All-In Cost (half the rent assumed to go to tax, insurance, repairs, management and so on). Projected once the property is past its first-year move-in costs - not based on your actual recorded months.">
         <div class="value {{ 'profit-up' if py.est_yield_pct and py.est_yield_pct >= 0 else 'profit-down' if py.est_yield_pct is not none else '' }}">{{ py.est_yield_display }}</div>
         <div class="label">Est. Yield (Stabilized)</div>
       </div>
     </div>
-    <p class="muted" style="font-size:12px; margin-top:14px; margin-bottom:0;">Yield = average monthly (rent − expenses) across all recorded months, annualized, ÷ All-In Cost. Upfront Costs (taxes and insurance paid at closing) aren't part of All-In Cost; they count in the yield spread over the first 12 months. Est. Profit = Estimated Value − All-In Cost. Est. Yield (Stabilized) = Annual Rent × 55% ÷ All-In Cost - a steady-state projection assuming 45% of rent goes to expenses, since the first 12 months are often skewed by move-in repairs.</p>
+    <p class="muted" style="font-size:12px; margin-top:14px; margin-bottom:0;">Yield = average monthly (rent − expenses) across all recorded months, annualized, ÷ All-In Cost. Upfront Costs (taxes and insurance paid at closing) aren't part of All-In Cost; they count in the yield spread over the first 12 months. Est. Profit = Estimated Value − All-In Cost. Est. Yield (Stabilized) = Annual Rent × 50% ÷ All-In Cost - a steady-state projection assuming 50% of rent goes to expenses (tax, insurance, repairs, management fees and so on), since the first 12 months are often skewed by move-in repairs.</p>
   </div>
 </div>
 </div>

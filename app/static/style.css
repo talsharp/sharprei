@@ -784,6 +784,7 @@ p.sale-spread { margin: 10px 0 0; font-size: 14px; }
 .bell-kind.kind-walkthrough { color: #23824A; }
 .bell-kind.kind-deal-task { color: #B7791F; }
 .bell-kind.kind-task { color: var(--accent); }
+.bell-kind.kind-house-visit { color: #C0392B; }
 .bell-title { font-size: 14px; font-weight: 600; color: var(--navy); }
 .bell-detail { font-size: 12px; color: var(--muted); }
 
@@ -1003,3 +1004,77 @@ button.nav-group.nav-toggle:hover { background: var(--panel-soft); }
 .provider-form .tag-box { font-weight: 400; color: var(--text); }
 .type-chip { display: inline-block; background: var(--panel-soft); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; margin: 0 4px 3px 0; font-size: 12px; white-space: nowrap; }
 .provider-form label.grow2 { flex: 2 1 280px; }
+
+/* ---------- Rentals: house visit reminder (every 6 months) ---------- */
+.visit-banner {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 12px 16px; margin: 0 0 16px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--panel);
+}
+.visit-banner .visit-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--green-bg); color: var(--green); flex: none; }
+.visit-banner .visit-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.visit-banner .visit-text { display: flex; flex-direction: column; flex: 1; min-width: 220px; }
+.visit-banner .visit-text strong { font-size: 15px; }
+.visit-banner .visit-text .muted { font-size: 13px; }
+.visit-banner.visit-soon { background: var(--yellow-bg); border-color: #EBC98F; }
+.visit-banner.visit-soon .visit-icon { background: #F6DDB2; color: var(--yellow); }
+.visit-banner.visit-soon strong { color: var(--yellow); }
+.visit-banner.visit-overdue { background: var(--red-bg); border-color: #EDB4B4; border-left: 5px solid var(--red); }
+.visit-banner.visit-overdue .visit-icon { background: #F6CACA; color: var(--red); }
+.visit-banner.visit-overdue strong { color: var(--red); }
+.visit-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.visit-actions form { display: flex; align-items: center; gap: 6px; margin: 0; }
+.visit-actions .visit-date { width: 150px; padding: 4px 8px; }
+.visit-or { font-size: 12px; }
+
+.visit-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--gray-bg); color: var(--gray); white-space: nowrap; }
+.visit-pill-soon { background: var(--yellow-bg); color: var(--yellow); }
+.visit-pill-overdue { background: var(--red); color: #fff; }
+
+.attention-box {
+  border: 1px solid #EDB4B4; border-left: 5px solid var(--red); background: #FFF8F8;
+  border-radius: 12px; padding: 12px 16px; margin: 0 0 18px; box-shadow: var(--shadow);
+}
+.attention-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.attention-head svg { width: 20px; height: 20px; fill: none; stroke: var(--red); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.attention-head strong { color: var(--red); font-size: 15px; }
+.attention-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #F3D6D6; }
+.attention-row:first-of-type { border-top: none; }
+.attention-what { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.attention-since { font-size: 12px; }
+
+/* ---------- Card header with a control on the right ---------- */
+.card-head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.card-head-row h3 { margin: 0; }
+.view-toggle { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.view-toggle button { background: var(--panel); color: var(--muted); border: none; border-radius: 0; padding: 5px 14px; font-size: 13px; font-weight: 600; box-shadow: none; }
+.view-toggle button + button { border-left: 1px solid var(--border-strong); }
+.view-toggle button.active { background: var(--navy); color: #fff; }
+
+/* ---------- Cash-flow chart (app/static/cashflow_chart.js) ---------- */
+.cf-chart { margin: 4px 0 8px; }
+.cf-svg { display: block; overflow: visible; }
+.cf-grid { stroke: var(--border); stroke-width: 1; }
+.cf-zero { stroke: var(--border-strong); stroke-width: 1.5; }
+.cf-axis { fill: var(--muted); font-size: 11px; }
+.cf-bar-up { fill: #6BAF3F; }
+.cf-bar-down { fill: #D9534F; }
+.cf-line { fill: none; stroke: var(--navy); stroke-width: 2.25; stroke-linejoin: round; }
+.cf-dot { fill: var(--panel); stroke: var(--navy); stroke-width: 2; }
+.cf-hover { fill: rgba(31, 58, 95, 0.06); }
+.cf-tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 190px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop);
+  padding: 8px 10px; font-size: 12px;
+}
+.cf-tip strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.cf-tip div { display: flex; justify-content: space-between; gap: 16px; }
+.cf-tip .cf-tip-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; font-weight: 600; color: var(--navy); }
+.cf-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.cf-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cf-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.cf-key-up { background: #6BAF3F; }
+.cf-key-down { background: #D9534F; }
+.cf-key-line { height: 3px !important; border-radius: 2px !important; background: var(--navy); }
+.drawer-date-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.drawer-date-row input[type=date] { padding: 5px 8px; }

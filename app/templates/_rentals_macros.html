@@ -51,7 +51,7 @@
 {% endmacro %}
 
 {% macro month_row(m, prop) %}
-<tr id="month-{{ m.id }}" class="month-row" data-month="{{ m.month.isoformat() }}">
+<tr id="month-{{ m.id }}" class="month-row" data-month="{{ m.month.isoformat() }}" data-income="{{ m.income|float }}" data-expenses="{{ m.total_expenses }}" data-net="{{ m.net_cash_flow }}">
   <td>{{ m.month.strftime('%B %Y') }}</td>
   <td><span class="row-view">{{ money(m.income) }}</span><input class="row-edit" type="number" step="any" name="income" form="month-form-{{ m.id }}" value="{{ m.income }}" style="width:80px;"></td>
   {{ month_cell(m, prop, 'utilities', 'utilities_note') }}

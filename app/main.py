@@ -62,8 +62,12 @@ from app.rentals import (
     get_portfolio_summary,
     get_properties,
     get_property_yield,
+    monthly_series,
     save_renovation_file,
+    visit_status,
+    visits_needing_attention,
 )
+from app.finance import local_today as _local_today
 
 app = FastAPI(title="SharpREI")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
@@ -686,6 +690,7 @@ def rentals_list(request: Request, db: Session = Depends(get_db)):
     property_yields = {p.id: get_property_yield(p) for p in properties}
     owner_names = sorted({o.name for p in properties for o in p.owners})
     has_unassigned = any(not p.owners for p in properties)
+    today = _local_today()
     return templates.TemplateResponse(
         "rentals_list.html",
         {
@@ -696,6 +701,10 @@ def rentals_list(request: Request, db: Session = Depends(get_db)):
             "property_yields": property_yields,
             "owner_names": owner_names,
             "has_unassigned": has_unassigned,
+            "visits": {p.id: visit_status(p, today) for p in properties},
+            "attention": visits_needing_attention(properties, today),
+            "today": today.isoformat(),
+            "series": {p.id: monthly_series(p) for p in properties},
         },
     )
 
@@ -735,6 +744,7 @@ def property_detail(request: Request, property_id: int, db: Session = Depends(ge
             "months": months,
             "renovations": renovations,
             "py": py,
+            "visit": visit_status(prop, _local_today()),
             "today": date.today().isoformat(),
             "this_month": date.today().replace(day=1).strftime("%Y-%m"),
             "too_big": [n for n in request.query_params.get("too_big", "").split(",") if n],
@@ -918,6 +928,7 @@ def update_property(
     estimated_value: str = Form(""),
     rent_price: str = Form(""),
     tenant_move_in_date: str = Form(""),
+    last_visit_date: Optional[str] = Form(None),
     account_balance: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
@@ -935,16 +946,40 @@ def update_property(
     prop.tenant_move_in_date = (
         date.fromisoformat(tenant_move_in_date) if tenant_move_in_date.strip() else None
     )
+    if last_visit_date is not None:
+        prop.last_visit_date = date.fromisoformat(last_visit_date) if last_visit_date.strip() else None
     prop.account_balance = float(account_balance) if account_balance.strip() else None
     prop.notes = notes
     db.commit()
 
     if _is_htmx(request):
-        py = get_property_yield(prop)
-        return templates.TemplateResponse(
-            "_property_header.html", {"request": request, "prop": prop, "py": py}
-        )
+        return _property_header(request, prop)
     return RedirectResponse(f"/rentals/{property_id}", status_code=303)
+
+
+def _property_header(request: Request, prop: Property):
+    return templates.TemplateResponse(
+        "_property_header.html",
+        {"request": request, "prop": prop, "py": get_property_yield(prop), "visit": visit_status(prop, _local_today())},
+    )
+
+
+@app.post("/rentals/{property_id}/visit")
+def property_visited(property_id: int, request: Request, visit_date: str = Form(""), back: str = Form(""),
+                     db: Session = Depends(get_db)):
+    """"Visited today" (or another date): the 6-month clock restarts from it."""
+    prop = db.get(Property, property_id)
+    if not prop:
+        return RedirectResponse("/rentals", status_code=303)
+    try:
+        when = date.fromisoformat(visit_date) if visit_date.strip() else _local_today()
+    except ValueError:
+        when = _local_today()
+    prop.last_visit_date = when
+    db.commit()
+    if back == "header" and _is_htmx(request):
+        return _property_header(request, prop)
+    return RedirectResponse("/rentals" if back == "list" else f"/rentals/{property_id}", status_code=303)
 
 
 @app.post("/rentals/{property_id}/owners/new")

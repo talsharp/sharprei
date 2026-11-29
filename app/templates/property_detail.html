@@ -38,8 +38,16 @@
   </div>
 </div>
 
-<div class="card">
-  <h3>Monthly Performance</h3>
+<div class="card" id="monthly-card">
+  <div class="card-head-row">
+    <h3>Monthly Performance</h3>
+    <div class="view-toggle" role="tablist" aria-label="Show as">
+      <button type="button" class="active" data-view="table" role="tab">Table</button>
+      <button type="button" data-view="graph" role="tab">Graph</button>
+    </div>
+  </div>
+  <div id="month-graph" class="cf-chart" hidden></div>
+  <div id="month-table-view">
   <p class="muted" style="margin-top:-8px;">Click Edit on a row to change it. Hover an expense to see its note (add one via Edit).</p>
   <div style="overflow-x:auto; margin-bottom:16px;">
   <table>
@@ -55,6 +63,7 @@
   </table>
   </div>
   {% if not months %}<p class="muted" id="month-empty" style="text-align:center; padding:12px; margin-top:-8px;">No months recorded yet</p>{% endif %}
+  </div>
   <form id="month-add-form" style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;"
     hx-post="/rentals/{{ prop.id }}/months/new" hx-target="#month-list" hx-swap="beforeend"
     hx-on::after-request="if(event.detail.successful){this.reset(); document.querySelector('#month-add-form input[name=month]').value='{{ this_month }}'; var e=document.getElementById('month-empty'); if(e) e.remove();}">
@@ -100,7 +109,32 @@
 {{ fl.files_card(prop.files, "/rentals/" ~ prop.id ~ "/files", too_big, max_mb, "No closing files yet. Upload the settlement statement, deed, title, insurance - everything from the closing.", collapsible=True, title="Closing files") }}
 {% include "_property_invoices.html" %}
 
+<script src="/static/cashflow_chart.js?v={{ STATIC_VERSION }}"></script>
 <script>
+// Monthly Performance: Table / Graph (the graph reads the table's rows, so it's always up to date).
+(function() {
+  var card = document.getElementById('monthly-card'), graph = document.getElementById('month-graph');
+  var tableView = document.getElementById('month-table-view'), view = 'table';
+  try { view = localStorage.getItem('rentals.monthView') || 'table'; } catch (e) {}
+  function rows() {
+    return Array.from(document.querySelectorAll('#month-list > tr.month-row')).map(function(tr) {
+      return {month: tr.dataset.month.slice(0, 7), income: +tr.dataset.income, expenses: +tr.dataset.expenses, net: +tr.dataset.net};
+    }).sort(function(a, b) { return a.month.localeCompare(b.month); });
+  }
+  function show(v) {
+    view = v;
+    card.querySelectorAll('.view-toggle button').forEach(function(b) { b.classList.toggle('active', b.dataset.view === v); });
+    graph.hidden = v !== 'graph';
+    tableView.hidden = v === 'graph';
+    if (v === 'graph') drawCashflowChart(graph, rows());
+    try { localStorage.setItem('rentals.monthView', v); } catch (e) {}
+  }
+  card.querySelectorAll('.view-toggle button').forEach(function(b) { b.addEventListener('click', function() { show(b.dataset.view); }); });
+  window.redrawMonthGraph = function() { if (view === 'graph') drawCashflowChart(graph, rows()); };
+  var t; window.addEventListener('resize', function() { clearTimeout(t); t = setTimeout(window.redrawMonthGraph, 150); });
+  show(view);
+})();
+
 function toggleRowEdit(prefix, id) {
   document.getElementById(prefix + '-' + id).classList.toggle('editing');
 }
@@ -117,6 +151,7 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
     var rows = Array.from(tbody.querySelectorAll(':scope > tr.month-row'));
     rows.sort(function(a, b) { return b.dataset.month.localeCompare(a.dataset.month); });
     rows.forEach(function(r) { tbody.appendChild(r); });
+    if (window.redrawMonthGraph) window.redrawMonthGraph();
   }
 });
 </script>

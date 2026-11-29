@@ -1,5 +1,7 @@
+import calendar
 import uuid
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 from typing import List, Optional
 
@@ -47,10 +49,10 @@ class PropertyYield:
 
 
 # Steady-state expense assumption for Est. Yield: the classic real-estate
-# "50% rule" tuned to 45% - i.e. 45% of gross rent goes to vacancy, repairs,
-# management, taxes, insurance etc. once a property is past its first-year
-# move-in costs, leaving 55% as net operating income.
-EST_YIELD_EXPENSE_RATIO = 0.45
+# "50% rule" (Tal's choice, 2026-11-29; was 45%) - half of gross rent goes to
+# taxes, insurance, repairs, management, vacancy etc. once a property is past
+# its first-year move-in costs, leaving 50% as net operating income.
+EST_YIELD_EXPENSE_RATIO = 0.50
 
 
 def _est_yield_pct(prop: Property) -> Optional[float]:
@@ -165,3 +167,72 @@ def get_portfolio_summary(properties: List[Property]) -> PortfolioSummary:
 
 def get_properties(db: Session) -> List[Property]:
     return db.query(Property).order_by(Property.address).all()
+
+
+# ---------- House visits (Tal, 2026-11-29) ----------
+# Every rented house is visited at least every 6 months. Only the last visit is
+# kept: the next one is due 6 months after the later of the last visit and the
+# tenant's move-in date (a new tenant restarts the clock). The reminder turns
+# orange a week before and red once it's overdue.
+
+VISIT_EVERY_MONTHS = 6
+VISIT_WARN_DAYS = 7
+
+
+def add_months(d: date, months: int) -> date:
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+@dataclass
+class VisitStatus:
+    since: date            # what the clock counts from
+    since_kind: str        # "visit" or "move-in"
+    due: date
+    days_left: int         # negative = overdue
+    state: str             # "ok", "soon" or "overdue"
+
+    @property
+    def label(self) -> str:
+        if self.days_left < 0:
+            n = -self.days_left
+            return f"Visit overdue by {n} day{'s' if n != 1 else ''}"
+        if self.days_left == 0:
+            return "Visit due today"
+        if self.state == "soon":
+            return f"Visit due in {self.days_left} day{'s' if self.days_left != 1 else ''}"
+        return f"Next visit {self.due.strftime('%b %d, %Y')}"
+
+    @property
+    def since_text(self) -> str:
+        what = "Last visit" if self.since_kind == "visit" else "Tenant moved in"
+        return f"{what} {self.since.strftime('%b %d, %Y')}"
+
+
+def visit_status(prop: Property, today: date) -> Optional[VisitStatus]:
+    """None when there's no tenant (no rent) or no date to count from yet."""
+    if not prop.is_occupied:
+        return None
+    dates = [(d, kind) for d, kind in ((prop.last_visit_date, "visit"), (prop.tenant_move_in_date, "move-in")) if d]
+    if not dates:
+        return None
+    since, kind = max(dates, key=lambda x: (x[0], x[1] == "move-in"))
+    due = add_months(since, VISIT_EVERY_MONTHS)
+    days_left = (due - today).days
+    state = "overdue" if days_left < 0 else "soon" if days_left <= VISIT_WARN_DAYS else "ok"
+    return VisitStatus(since=since, since_kind=kind, due=due, days_left=days_left, state=state)
+
+
+def visits_needing_attention(properties: List[Property], today: date) -> List[tuple]:
+    """(property, status) for every house due within a week or overdue, most urgent first."""
+    out = [(p, s) for p in properties for s in [visit_status(p, today)] if s and s.state != "ok"]
+    return sorted(out, key=lambda ps: ps[1].days_left)
+
+
+def monthly_series(prop: Property) -> List[list]:
+    """[month 'YYYY-MM', income, expenses, net] per recorded month, oldest first - for the graphs."""
+    return [
+        [m.month.strftime("%Y-%m"), round(float(m.income), 2), round(m.total_expenses, 2), round(m.net_cash_flow, 2)]
+        for m in sorted(prop.monthly_expenses, key=lambda m: m.month)
+    ]

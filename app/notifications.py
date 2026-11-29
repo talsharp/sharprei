@@ -7,6 +7,8 @@ Included (Tal's list, 2026-10-28): deal tasks due today or late, today's
 walkthroughs, inspection periods ending today/tomorrow, closings
 today/tomorrow, and open tasks in today's group on Tools › Tasks. Since
 2026-11-01 also server problems (app/monitor.py) until Tal marks them seen.
+Since 2026-11-29: house visits due within a week or overdue (Rentals), and
+board tasks with a date that's today or passed.
 """
 
 from datetime import datetime, timedelta
@@ -15,8 +17,9 @@ from typing import List
 from sqlalchemy.orm import Session
 
 from app.finance import contract_clock, local_today
-from app.models import DealBuyer, NotificationDismissal, ServerProblem, Task, WholesaleDeal
-from app.task_logic import day_key, done_status, due_tasks, live_tasks
+from app.models import DealBuyer, NotificationDismissal, Property, ServerProblem, Task, WholesaleDeal
+from app.rentals import visits_needing_attention
+from app.task_logic import day_key, done_status, due_board_tasks, due_tasks, live_tasks
 
 STATUS_ICON = {"interested": "☆", "waiting": "⏳", "confirmed": "✓", "visited": "✓✓", "cant": "✕",
                "offer": "$", "bought": "★", "passed": "–"}
@@ -81,8 +84,22 @@ def today_items(db: Session) -> List[dict]:
                       "detail": f"{_street(t.deal.address)} · " + ("due today" if late == 0 else f"{late} day{'s' if late != 1 else ''} late"),
                       "url": f"/finance/deals/{t.deal_id}#tasks-card", "urgent": late > 0})
 
-    # Open tasks in today's group on the Tasks board (deal tasks are listed above).
-    for t in live_tasks(db).filter(Task.day == day_key(today), Task.deal_id.is_(None)).order_by(Task.position, Task.id).all():
+    # House visits (every 6 months): due within a week or overdue.
+    for prop, v in visits_needing_attention(db.query(Property).all(), today):
+        items.append({"key": f"visit:{prop.id}:{v.due}:{today}",
+                      "kind": "House visit", "title": f"{_street(prop.address)}: {v.label}",
+                      "detail": v.since_text, "url": f"/rentals/{prop.id}", "urgent": v.state == "overdue"})
+
+    # Board tasks with a date: due today or late.
+    for t in due_board_tasks(db):
+        late = (today - t.due_date).days
+        items.append({"key": f"task:{t.id}", "done_label": "Done",
+                      "kind": "Task", "title": t.title,
+                      "detail": (t.label.name + " · " if t.label else "") + ("due today" if late == 0 else f"{late} day{'s' if late != 1 else ''} late"),
+                      "url": "/tools/tasks", "urgent": late > 0})
+
+    # Open tasks in today's group on the Tasks board (deal tasks and dated tasks are listed above).
+    for t in live_tasks(db).filter(Task.day == day_key(today), Task.deal_id.is_(None), Task.due_date.is_(None)).order_by(Task.position, Task.id).all():
         if t.is_done:
             continue
         items.append({"key": f"task:{t.id}", "done_label": "Done",
@@ -109,7 +126,7 @@ def mark_done(db: Session, key: str) -> bool:
         if not problem:
             return False
         problem.seen = True
-    elif kind in ("inspection", "closing", "walk"):
+    elif kind in ("inspection", "closing", "walk", "visit"):
         if not db.query(NotificationDismissal).filter_by(key=key[:120]).first():
             db.add(NotificationDismissal(key=key[:120]))
         # Keep the table small - old days don't matter.

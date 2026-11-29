@@ -14,6 +14,37 @@
   </form>
 </div>
 
+{% if attention %}
+<div class="attention-box" id="attention-box">
+  <div class="attention-head">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2L12 3zM12 10v5M12 18v.5"/></svg>
+    <strong>Needs your attention</strong>
+    <span class="muted">· {{ attention|length }} house visit{{ 's' if attention|length != 1 }} due</span>
+  </div>
+  {% for p, v in attention %}
+  <div class="attention-row visit-{{ v.state }}">
+    <div class="attention-what">
+      <a class="zip-link" href="/rentals/{{ p.id }}">{{ p.address }}</a>
+      <span class="visit-pill visit-pill-{{ v.state }}">{{ v.label }}</span>
+      <span class="muted attention-since">{{ v.since_text }} · due {{ v.due.strftime('%b %d, %Y') }}</span>
+    </div>
+    <div class="visit-actions">
+      <form method="post" action="/rentals/{{ p.id }}/visit">
+        <input type="hidden" name="back" value="list">
+        <button type="submit" class="small">✓ Visited today</button>
+      </form>
+      <span class="muted visit-or">or</span>
+      <form method="post" action="/rentals/{{ p.id }}/visit">
+        <input type="hidden" name="back" value="list">
+        <input type="date" name="visit_date" class="visit-date" max="{{ today }}" aria-label="Visit date" required>
+        <button type="submit" class="secondary small">Save date</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if owner_names or has_unassigned %}
 <div class="filters" style="margin-bottom:16px;">
   <div class="columns-toggle">
@@ -84,6 +115,17 @@
   <p class="muted" style="font-size:12px; margin-top:14px; margin-bottom:0;">When filtered to specific owner(s), every figure here (and in the table) shows that owner's dollar share - each property's value × their ownership percentage in it, summed. Portfolio Yield and Monthly Cash Flow are dollar-weighted, not a plain average of percentages.</p>
 </div>
 
+<div class="card" id="portfolio-graph-card" style="margin-bottom:20px;">
+  <div class="card-head-row">
+    <h3 style="margin:0;">Monthly Cash Flow <span class="muted" style="font-weight:400; font-size:13px;">· all shown properties together</span></h3>
+    <button type="button" class="secondary small" id="portfolio-graph-toggle" aria-expanded="false">Show graph ▾</button>
+  </div>
+  <div id="portfolio-graph-body" hidden>
+    <div id="portfolio-graph" class="cf-chart"></div>
+    <p class="muted" style="font-size:12px; margin:8px 0 0;">Each month adds up every shown property's income minus expenses from its Monthly Performance. Follows the owner filter: with specific owners selected it shows their share.</p>
+  </div>
+</div>
+
 <div style="overflow-x:auto;">
 <table class="sticky-table" id="rentals-table">
   <thead>
@@ -97,15 +139,17 @@
       <th>Estimated Value</th>
       <th>Est. Profit</th>
       <th>Occupancy</th>
+      <th title="House visits every 6 months: from the last visit, or from the tenant's move-in">Next Visit</th>
       <th>Yield</th>
-      <th title="Projected once past first-year move-in costs: Annual Rent × 55% ÷ All-In Cost">Est. Yield</th>
+      <th title="Projected once past first-year move-in costs: Annual Rent × 50% ÷ All-In Cost (half the rent assumed to go to expenses)">Est. Yield</th>
     </tr>
   </thead>
   <tbody>
     {% for p in properties %}
     {% set py = property_yields[p.id] %}
     {% set owner_list = p.owners|list %}
-    <tr data-owner-names="{{ owner_list|map(attribute='name')|join('|') }}"
+    {% set v = visits[p.id] %}
+    <tr data-pid="{{ p.id }}" data-owner-names="{{ owner_list|map(attribute='name')|join('|') }}"
         data-owner-pcts="{{ owner_list|map(attribute='percentage')|join('|') }}"
         data-purchase-price="{{ p.total_purchase_price }}"
         data-renovation="{{ p.total_renovation_costs }}"
@@ -127,11 +171,12 @@
       <td class="cell-estimated-value">{{ rm.money(p.estimated_value) }}</td>
       <td class="cell-estimated-profit {{ 'profit-up' if p.estimated_profit and p.estimated_profit >= 0 else 'profit-down' if p.estimated_profit else '' }}">{{ rm.money_pct(p.estimated_profit, p.estimated_profit_pct) }}</td>
       <td>{% if p.is_occupied %}<span class="badge badge-active">{{ rm.money(p.rent_price) }}/mo</span>{% else %}<span class="badge badge-not_tried">Not Occupied</span>{% endif %}</td>
+      <td style="white-space:nowrap;">{% if v %}<span class="visit-pill visit-pill-{{ v.state }}" title="{{ v.since_text }}">{{ v.due.strftime('%b %d, %Y') if v.state == 'ok' else v.label }}</span>{% elif p.is_occupied %}<span class="muted" style="font-size:12px;" title="Add the tenant's move-in date on the property page">No move-in date</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="{{ 'profit-up' if py.yield_pct and py.yield_pct >= 0 else 'profit-down' if py.yield_pct is not none else '' }}">{{ py.display }}</td>
       <td class="{{ 'profit-up' if py.est_yield_pct and py.est_yield_pct >= 0 else 'profit-down' if py.est_yield_pct is not none else '' }}">{{ py.est_yield_display }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="11" class="muted" style="text-align:center; padding:24px;">No properties yet. Add one above.</td></tr>
+    <tr><td colspan="12" class="muted" style="text-align:center; padding:24px;">No properties yet. Add one above.</td></tr>
     {% endfor %}
   </tbody>
   <tfoot>
@@ -145,6 +190,7 @@
       <td id="foot-est-value">{{ rm.money(summary.total_estimated_value) }}</td>
       <td id="foot-est-profit">{{ rm.money(summary.total_estimated_profit) }}</td>
       <td id="foot-occupied">{{ summary.occupied_count }} / {{ summary.property_count }}</td>
+      <td></td>
       <td id="foot-yield">{{ summary.yield_display }}</td>
       <td></td>
     </tr>
@@ -153,7 +199,43 @@
 </div>
 <p class="muted" style="font-size:12px; margin-top:8px;">The table's dollar columns (Purchase Price through Est. Profit) also scale to the selected owner(s)' share when filtered. Yield and Est. Yield are rates, not dollar amounts, so they're always shown at the property's own full rate regardless of ownership share.</p>
 
+<script src="/static/cashflow_chart.js?v={{ STATIC_VERSION }}"></script>
 <script>
+(function() {
+  // ----- portfolio graph: every shown property's months added up, × the owner share -----
+  var SERIES = {{ series|tojson }};
+  var graphFractions = null, graphOpen = false;
+  var graphBody = document.getElementById('portfolio-graph-body'), graphBtn = document.getElementById('portfolio-graph-toggle');
+  function drawPortfolioGraph() {
+    if (!graphOpen || !graphFractions) return;
+    var byMonth = {};
+    Object.keys(graphFractions).forEach(function(pid) {
+      var f = graphFractions[pid];
+      (SERIES[pid] || []).forEach(function(r) {
+        var m = byMonth[r[0]] || (byMonth[r[0]] = {month: r[0], income: 0, expenses: 0, net: 0});
+        m.income += r[1] * f; m.expenses += r[2] * f; m.net += r[3] * f;
+      });
+    });
+    var rows = Object.keys(byMonth).sort().map(function(k) { return byMonth[k]; });
+    drawCashflowChart(document.getElementById('portfolio-graph'), rows);
+  }
+  window.setPortfolioGraphFractions = function(fr) { graphFractions = fr; drawPortfolioGraph(); };
+  function setGraphOpen(open) {
+    graphOpen = open;
+    graphBody.hidden = !open;
+    graphBtn.textContent = open ? 'Hide graph ▴' : 'Show graph ▾';
+    graphBtn.setAttribute('aria-expanded', open);
+    try { localStorage.setItem('rentals.portfolioGraph', open ? '1' : ''); } catch (e) {}
+    drawPortfolioGraph();
+  }
+  graphBtn.addEventListener('click', function() { setGraphOpen(!graphOpen); });
+  var rt; window.addEventListener('resize', function() { clearTimeout(rt); rt = setTimeout(drawPortfolioGraph, 150); });
+  var startOpen = false;
+  try { startOpen = !!localStorage.getItem('rentals.portfolioGraph'); } catch (e) {}
+  graphOpen = startOpen; graphBody.hidden = !startOpen;
+  graphBtn.textContent = startOpen ? 'Hide graph ▴' : 'Show graph ▾';
+})();
+
 (function() {
   function checkedValues(selector) {
     return Array.from(document.querySelectorAll(selector)).filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.value; });
@@ -266,9 +348,11 @@
       return money(dollarVal) + (pct !== null && !isNaN(pct) ? ' (' + pct.toFixed(1) + '%)' : '');
     }
 
+    var fractions = {};
     rows.forEach(function(tr) {
       var frac = rowFraction(tr, allowed, allSelected);
       var visible = frac > 0;
+      if (visible) fractions[tr.dataset.pid] = frac;
       tr.classList.toggle('hidden-row', !visible);
       if (!visible) {
         WEIGHTED_FIELDS.forEach(function(f) {
@@ -331,6 +415,7 @@
     document.getElementById('foot-est-profit').textContent = money(totals.estimatedProfit);
     document.getElementById('foot-occupied').textContent = occupiedCount + ' / ' + visibleCount;
     document.getElementById('foot-yield').textContent = yieldPct !== null ? yieldPct.toFixed(2) + '%' : 'Not enough data';
+    if (window.setPortfolioGraphFractions) window.setPortfolioGraphFractions(fractions);
   }
 
   function applyFilters() {

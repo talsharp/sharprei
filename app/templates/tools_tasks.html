@@ -5,7 +5,7 @@
 <div class="top-actions">
   <div>
     <h2 class="page-title">Tasks</h2>
-    <p class="page-subtitle">Click a task to open it. Drag by ⋮⋮ to reorder or move it to another day. Deal tasks show on their date's day.</p>
+    <p class="page-subtitle">Click a task to open it. Drag by ⋮⋮ to reorder or move it to another day. Tasks with a date (and deal tasks) show on their date's day.</p>
   </div>
   <button type="button" class="secondary" id="clear-done" {{ 'disabled' if not done_count }}>Clear done (<span id="done-count">{{ done_count }}</span>)</button>
 </div>
@@ -31,7 +31,7 @@
       {% for t in groups[key] %}{% include "_task_row.html" %}{% endfor %}
     </div>
     {% if key == 'upcoming' %}
-    <p class="muted upcoming-note">Deal tasks dated after this week, by date. Each one moves into its day when its week starts.</p>
+    <p class="muted upcoming-note">Tasks dated after this week, by date. Each one moves into its day when its week starts. To add one here, add it to any day and give it a date.</p>
     {% else %}
     <form class="task-add" data-day="{{ key }}" autocomplete="off">
       <input type="text" name="title" placeholder="+ Add task" maxlength="255">
@@ -100,8 +100,19 @@
   </div>
   <input type="text" id="drawer-title" class="drawer-title" maxlength="255" aria-label="Task name">
   <div class="drawer-deal">
-    <div class="drawer-label">Deal</div>
-    <select id="drawer-deal" aria-label="Deal"><option value="">Not related to a deal</option></select>
+    <div class="drawer-date-row">
+      <div>
+        <div class="drawer-label">Date</div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="date" id="drawer-date" aria-label="Date">
+          <button type="button" class="secondary small" id="drawer-date-clear" title="Remove the date">Clear</button>
+        </div>
+      </div>
+      <div style="flex:1; min-width:180px;">
+        <div class="drawer-label">Deal</div>
+        <select id="drawer-deal" aria-label="Deal"><option value="">Not related to a deal</option></select>
+      </div>
+    </div>
     <div class="drawer-due muted" id="drawer-due"></div>
   </div>
   <div class="drawer-fields">
@@ -175,23 +186,23 @@
     });
   }
 
-  // Deal tasks: the deal's tag, and "N days late" while it's late (it sits in today's group).
+  // Deal tasks: the deal's tag. Any task with a date: "N days late" while it's late (it sits in today's group).
   function paintDeal(row) {
     var tag = row.querySelector('.task-deal-tag'), late = row.querySelector('.task-late');
     var due = row.dataset.due, isDeal = !!row.dataset.deal;
     tag.hidden = !isDeal;
     if (isDeal) { tag.textContent = row.dataset.dealName; tag.href = '/finance/deals/' + row.dataset.deal + '#tasks-card'; }
-    var days = isDeal && due && !row.classList.contains('is-done') && due < TODAY ? Math.round((new Date(TODAY) - new Date(due)) / 86400000) : 0;
+    var days = due && !row.classList.contains('is-done') && due < TODAY ? Math.round((new Date(TODAY) - new Date(due)) / 86400000) : 0;
     late.hidden = !days;
     late.textContent = days === 1 ? '1 day late' : days + ' days late';
     // Outside the weekdays (Upcoming, Later) the date shows on the row: not for this week.
     var dueTag = row.querySelector('.task-due'), list = row.closest('.task-list'), where = list ? list.dataset.day : '';
-    dueTag.hidden = !(isDeal && due && !days && (where === 'upcoming' || where === 'later'));
+    dueTag.hidden = !(due && !days && (where === 'upcoming' || where === 'later'));
     if (!dueTag.hidden) dueTag.textContent = new Date(due + 'T12:00:00').toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
   }
-  // A deal task moved to another group gets that day's date (Later = no date).
+  // A task with a date (or a deal task) moved to another group gets that day's date (Later = no date).
   function movedTo(row, fromDay, toDay) {
-    if (!row.dataset.deal || fromDay === toDay) return;
+    if ((!row.dataset.deal && !row.dataset.due) || fromDay === toDay) return;
     row.dataset.due = WEEK[toDay] || '';
     paintDeal(row);
   }
@@ -225,6 +236,7 @@
   var dTitle = document.getElementById('drawer-title'), dDesc = document.getElementById('drawer-description');
   var dDay = document.getElementById('drawer-day'), dSaved = document.getElementById('drawer-saved');
   var dDeal = document.getElementById('drawer-deal'), dDue = document.getElementById('drawer-due');
+  var dDate = document.getElementById('drawer-date');
   function fillDeals(row) {
     var html = '<option value="">Not related to a deal</option>', have = false;
     OPTIONS.deal.forEach(function(d) {
@@ -236,10 +248,13 @@
     dDeal.value = row.dataset.deal;
   }
   function paintDue(row) {
-    if (!row.dataset.deal) { dDue.textContent = ''; return; }
-    dDue.textContent = row.dataset.due
-      ? 'Date: ' + new Date(row.dataset.due + 'T12:00:00').toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'}) + (row.querySelector('.task-late').hidden ? '' : ' · ' + row.querySelector('.task-late').textContent)
-      : 'No date - it waits in Later';
+    dDate.value = row.dataset.due || '';
+    var late = row.querySelector('.task-late');
+    if (row.dataset.due) {
+      dDue.textContent = (late.hidden ? '' : late.textContent + ' · ') + 'shows on its day, and in the bell from that day until it\'s done';
+    } else {
+      dDue.textContent = row.dataset.deal ? 'No date - it waits in Later' : 'No date - it stays in the day you put it in';
+    }
   }
   var openRow = null, descTimer = null;
 
@@ -303,15 +318,22 @@
     row.dataset.deal = res.deal_id || '';
     row.dataset.dealName = res.deal || '';
     row.dataset.due = res.due || '';
-    paintDeal(row);
     if (res.day) {
       var list = document.querySelector('.task-list[data-day="' + res.day + '"]');
       if (list && row.parentElement !== list) list.appendChild(row);
       if (openRow === row) dDay.value = res.day;
     }
+    paintDeal(row);
     if (openRow === row) paintDue(row);
     refreshCounts();
   }
+  function saveDate(value) {
+    var row = openRow;
+    if (!row || value === (row.dataset.due || '')) return;
+    save(row, {due_date: value}).then(function(r) { return r.json(); }).then(function(res) { placeRow(row, res); flashSaved(); });
+  }
+  dDate.addEventListener('change', function() { saveDate(dDate.value); });
+  document.getElementById('drawer-date-clear').addEventListener('click', function() { dDate.value = ''; saveDate(''); });
   dDeal.addEventListener('change', function() {
     var row = openRow;
     save(row, {deal_id: dDeal.value}).then(function(r) { return r.json(); }).then(function(res) { placeRow(row, res); flashSaved(); });
