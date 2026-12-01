@@ -4,6 +4,10 @@
   <input type="text" class="sow-location" value="{{ line.location }}" maxlength="120" placeholder="Location" list="sow-locations" aria-label="Location">
   <div class="sow-work-cell">
     <textarea class="sow-work" rows="1" aria-label="Work to be done">{{ line.work }}</textarea>
+    <div class="sow-photos">
+      {% for ph in line.photos %}<span class="sow-photo" data-id="{{ ph.id }}"><a href="/tools/sow/photos/{{ ph.id }}" target="_blank"><img src="/tools/sow/photos/{{ ph.id }}" alt="Photo" loading="lazy"></a><button type="button" class="sow-photo-del" title="Remove this photo">×</button></span>{% endfor %}
+      <label class="sow-photo-add" title="Add photos (optional)">+ Photo<input type="file" accept="image/*" multiple hidden></label>
+    </div>
     {% if line.inspection_priority %}<span class="sow-from-report sow-from-{{ line.inspection_priority }}" title="From the inspection report{{ ', page ' ~ line.inspection_page if line.inspection_page }} - inspector marked it {{ 'top priority (red)' if line.inspection_priority == 'red' else 'lower priority (blue)' }}">Inspection{{ ' p.' ~ line.inspection_page if line.inspection_page }}</span>{% endif %}
   </div>
   <div class="sow-must-toggle" role="group" aria-label="Must or optional">

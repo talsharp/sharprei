@@ -1169,3 +1169,20 @@ button.nav-group.nav-toggle:hover { background: var(--panel-soft); }
 .sow-public-totals div { display: flex; justify-content: space-between; padding: 3px 0; }
 .sow-public-totals .grand { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; font-size: 17px; }
 .sow-public-submit { width: 100%; padding: 14px; font-size: 16px; }
+
+/* SOW photos (optional, from the inspection report or uploaded) */
+.sow-photos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sow-photo { position: relative; display: inline-block; }
+.sow-photo img, .sow-thumbs img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; }
+.sow-photo-del { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--panel); border: 1px solid var(--border-strong); color: var(--muted); font-size: 13px; line-height: 1; box-shadow: none; display: none; }
+.sow-photo:hover .sow-photo-del { display: block; }
+.sow-photo-del:hover { color: var(--red); border-color: var(--red); }
+.sow-photo-add { font-size: 12px; color: var(--accent); cursor: pointer; padding: 3px 8px; border: 1px dashed var(--border-strong); border-radius: 6px; white-space: nowrap; }
+.sow-photo-add:hover { background: var(--panel-soft); }
+.sow-photo-add.busy { opacity: .5; pointer-events: none; }
+.sow-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sow-import-photos { margin-top: 6px; }
+.sow-import-photo-toggle { font-size: 12px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+.sow-public-thumbs { margin: -2px 0 10px; }
+.sow-public-thumbs img { width: 76px; height: 76px; }
+@media (hover: none) { .sow-photo-del { display: block; } }

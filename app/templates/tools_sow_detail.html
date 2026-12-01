@@ -233,15 +233,45 @@
       var data = {location: loc.value, work: work.value, must: !line.classList.contains('is-optional'),
                   group_id: line.closest('.sow-list').dataset.group, inspection_priority: line.dataset.priority,
                   inspection_page: line.dataset.page};
-      post('/tools/sow/lines/' + id + '/delete').then(function() {
+      post('/tools/sow/lines/' + id + '/delete').then(function(r) { return r.json(); }).then(function(res) {
+        data.photo_ids = res.photo_ids || [];
         line.hidden = true; refreshCounts();
         undoable('Line deleted', {
           undo: function() {
             post('/tools/sow/' + SOW + '/lines/restore', data, true).then(function(r) { return r.json(); }).then(function(res) {
-              line.dataset.id = res.id; id = res.id; line.hidden = false; refreshCounts(); saveOrder();
+              line.insertAdjacentHTML('afterend', res.html);
+              var fresh = line.nextElementSibling;
+              line.remove(); wire(fresh); refreshCounts(); saveOrder();
             });
           },
           commit: function() { line.remove(); }
+        });
+      });
+    });
+    // Photos (optional): add, remove.
+    var fileInput = line.querySelector('.sow-photo-add input');
+    fileInput.addEventListener('change', function() {
+      if (!fileInput.files.length) return;
+      var fd = new FormData();
+      Array.prototype.forEach.call(fileInput.files, function(f) { fd.append('photos', f); });
+      var label = line.querySelector('.sow-photo-add');
+      label.classList.add('busy');
+      fetch('/tools/sow/lines/' + id + '/photos', {method: 'POST', body: fd})
+        .then(function(r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        .then(function(html) {
+          line.insertAdjacentHTML('afterend', html);
+          var fresh = line.nextElementSibling;
+          line.remove(); wire(fresh);
+        })
+        .catch(function() { label.classList.remove('busy'); alert('Could not upload the photo - try again.'); });
+    });
+    line.querySelectorAll('.sow-photo-del').forEach(function(b) {
+      b.addEventListener('click', function() {
+        var ph = b.closest('.sow-photo');
+        ph.hidden = true;
+        undoable('Photo removed', {
+          undo: function() { ph.hidden = false; },
+          commit: function(leaving) { undoPost('/tools/sow/photos/' + ph.dataset.id + '/delete', leaving).then(function() { ph.remove(); }); }
         });
       });
     });

@@ -12,15 +12,38 @@ of a HomeGauge-style report lists each area, then "Page N Item: K <item>" and
 one bullet per issue. The inspector colors issues red (top priority) or blue
 (lower priority); red comes in as Must, blue as Optional, and Tal changes what
 he wants before adding.
+
+Photos (Tal, 2026-12-01): in the detailed part each item starts with a heading
+"K. <item>" and its photos are drawn below it, running onto the next pages
+until the next heading. They go onto the first line imported for that item.
+Any line can also get photos uploaded by hand; photos are never required.
 """
 
 import io
 import re
 import secrets
-from dataclasses import dataclass
-from typing import List, Optional
+import shutil
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from uuid import uuid4
+
+from PIL import Image, ImageOps
+
+from app.database import UPLOAD_ROOT
+
+try:  # iPhone photos (HEIC)
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:  # pragma: no cover
+    pass
 
 ITEM_RE = re.compile(r"^Page\s+(\d+)\s+Item:\s*(\d+)\s*(.*)$")
+HEADING_RE = re.compile(r"^(\d+)\.\s+\S")
+PHOTO_MAX_SIDE = 1600
+PHOTO_QUALITY = 82
+PDF_PHOTO_SIDE = 700  # smaller copies inside PDFs keep the file light
 PAGE_FOOTER_RE = re.compile(r"^Page\s+\d+\s+of\s+\d+$")
 RED = (1.0, 0.2, 0.0)
 BLUE = (0.0, 0.0, 1.0)
@@ -37,6 +60,11 @@ class ReportItem:
     text: str
     priority: Optional[str]  # "red" / "blue" / None (black)
     page: Optional[int] = None
+    item_no: Optional[int] = None
+
+    @property
+    def key(self) -> Tuple[Optional[int], Optional[int]]:
+        return (self.page, self.item_no)
 
     @property
     def work(self) -> str:
@@ -79,6 +107,7 @@ def parse_inspection_report(data: bytes) -> List[ReportItem]:
     section = ""
     item = ""
     page_no = None
+    item_no = None
     pending: List[str] = []          # black lines since the last issue: the last one names the next area
     name_parts: Optional[List[str]] = None  # collecting an item's name right after "Page N Item: K"
     current: Optional[ReportItem] = None
@@ -111,6 +140,7 @@ def parse_inspection_report(data: bytes) -> List[ReportItem]:
                     section = pending[-1]
                 pending = []
                 page_no = int(m.group(1))
+                item_no = int(m.group(2))
                 name_parts = [m.group(3)] if m.group(3) else []
                 continue
             if color and text.startswith("\u2022"):
@@ -119,7 +149,7 @@ def parse_inspection_report(data: bytes) -> List[ReportItem]:
                     item = " ".join(name_parts).strip()
                     name_parts = None
                 current = ReportItem(location=section, item=item, text=text.lstrip("\u2022 ").strip(),
-                                     priority=color, page=page_no)
+                                     priority=color, page=page_no, item_no=item_no)
                 continue
             if color and current:
                 current.text += " " + text
@@ -183,6 +213,36 @@ def _money(v) -> str:
     return "${:,.0f}".format(v) if float(v).is_integer() else "${:,.2f}".format(v)
 
 
+def _pdf_photos(pdf, line) -> None:
+    """The line's photos in a row under it (4 per row, small copies)."""
+    photos = [p for p in line.photos if photo_path(line.sow_id, p.filename)]
+    if not photos:
+        return
+    cell_w, gap = 44, 3
+    x0 = pdf.l_margin + 8
+    x, row_h = x0, 0
+    pdf.ln(1.5)
+    for p in photos:
+        buf, size = _pdf_image(photo_path(line.sow_id, p.filename))
+        if not buf:
+            continue
+        w = cell_w
+        h = w * size[1] / size[0]
+        if h > 50:  # tall photos: cap the height
+            h = 50
+            w = h * size[0] / size[1]
+        if x + w > pdf.w - pdf.r_margin:
+            pdf.set_y(pdf.get_y() + row_h + gap)
+            x, row_h = x0, 0
+        if pdf.get_y() + h > pdf.h - 15:
+            pdf.add_page()
+            x, row_h = x0, 0
+        pdf.image(buf, x=x, y=pdf.get_y(), w=w, h=h)
+        x += w + gap
+        row_h = max(row_h, h)
+    pdf.set_y(pdf.get_y() + row_h + gap)
+
+
 def build_pdf(sow, quote=None) -> bytes:
     from fpdf import FPDF
 
@@ -243,6 +303,7 @@ def build_pdf(sow, quote=None) -> bytes:
                 pdf.rect(x, y, w, row_h)
                 x += w
             pdf.set_xy(pdf.l_margin, y + row_h)
+            _pdf_photos(pdf, line)
 
     if quote:
         t = quote_totals(sow, quote)
@@ -256,3 +317,163 @@ def build_pdf(sow, quote=None) -> bytes:
             pdf.set_font("Helvetica", "", 9)
             pdf.multi_cell(0, 5, _latin("Contractor notes: " + quote.contractor_notes))
     return bytes(pdf.output())
+
+
+# ---------- Photos ----------
+
+def _mult(m, n):
+    return [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2],
+            m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]]
+
+
+def extract_item_photos(data: bytes) -> Dict[Tuple[int, int], List[bytes]]:
+    """{(report page, item number): [image bytes, ...]} from the detailed part of the report.
+    Walks the pages after the summary in reading order: a heading "K. <item>" starts an
+    item, and every photo until the next heading (on any page) belongs to it."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    photos: Dict[Tuple[int, int], List[bytes]] = {}
+    current: Optional[Tuple[int, int]] = None
+    in_details = False
+    for index, page in enumerate(reader.pages):
+        events = []
+        texts = []
+        report_page = [None]
+
+        def before(op, args, cm, tm):
+            if op == b"Do" and args:
+                events.append((cm[5], 1, "img", str(args[0])))
+
+        def visit(text, cm, tm, font, size):
+            for line in (text or "").split("\n"):
+                s = " ".join(line.split())
+                if not s:
+                    continue
+                texts.append(s)
+                m = PAGE_FOOTER_RE.match(s) and re.match(r"^Page\s+(\d+)", s)
+                if m:
+                    report_page[0] = int(m.group(1))
+                h = HEADING_RE.match(s)
+                if h:
+                    events.append((_mult(tm, cm)[5], 0, "hdr", int(h.group(1))))
+
+        try:
+            page.extract_text(visitor_operand_before=before, visitor_text=visit)
+        except Exception:
+            continue
+        if not in_details:
+            if "Inspection Details" not in texts:
+                continue
+            in_details = True
+        images = None
+        # Top of the page first; at the same height a heading comes before a photo.
+        for y, order, kind, value in sorted(events, key=lambda e: (-e[0], e[1])):
+            if kind == "hdr":
+                current = (report_page[0] if report_page[0] is not None else index, value)
+            elif current:
+                if images is None:
+                    try:
+                        images = page.images
+                    except Exception:
+                        images = {}
+                try:
+                    img = images[value]
+                except Exception:
+                    continue
+                if getattr(img, "data", None):
+                    photos.setdefault(current, []).append(img.data)
+    return photos
+
+
+def sow_folder(sow_id: int) -> Path:
+    return UPLOAD_ROOT / "sow" / str(sow_id)
+
+
+def save_photo(sow_id: int, data: bytes) -> Optional[str]:
+    """A web-sized JPEG: upright, at most 1600px, no hidden metadata (GPS). None if it isn't an image."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        img.thumbnail((PHOTO_MAX_SIDE, PHOTO_MAX_SIDE))
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+    except Exception:
+        return None
+    folder = sow_folder(sow_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid4().hex}.jpg"
+    img.save(folder / name, "JPEG", quality=PHOTO_QUALITY, optimize=True, progressive=True)
+    return name
+
+
+def photo_path(sow_id: int, filename: str) -> Optional[Path]:
+    path = sow_folder(sow_id) / Path(filename).name
+    return path if path.is_file() else None
+
+
+def import_folder(sow_id: int, token: str) -> Path:
+    return sow_folder(sow_id) / "imports" / re.sub(r"[^A-Za-z0-9_-]", "", token)
+
+
+def clean_old_imports(sow_id: int, max_age_hours: int = 24) -> None:
+    root = sow_folder(sow_id) / "imports"
+    if not root.exists():
+        return
+    cutoff = time.time() - max_age_hours * 3600
+    for folder in root.iterdir():
+        if folder.is_dir() and folder.stat().st_mtime < cutoff:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def stage_report_photos(sow_id: int, token: str, photos: Dict[Tuple[int, int], List[bytes]]) -> Dict[Tuple[int, int], List[str]]:
+    """Saves the report's photos into a temporary import folder (shown in the preview,
+    moved onto the lines when Tal adds them). Returns {(page, item): [file names]}."""
+    folder = import_folder(sow_id, token)
+    folder.mkdir(parents=True, exist_ok=True)
+    staged: Dict[Tuple[int, int], List[str]] = {}
+    for (page, item), datas in photos.items():
+        for i, data in enumerate(datas):
+            try:
+                img = Image.open(io.BytesIO(data))
+                img.thumbnail((PHOTO_MAX_SIDE, PHOTO_MAX_SIDE))
+                if img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+            except Exception:
+                continue
+            name = f"{page}_{item}_{i}.jpg"
+            img.save(folder / name, "JPEG", quality=PHOTO_QUALITY, optimize=True)
+            staged.setdefault((page, item), []).append(name)
+    return staged
+
+
+def staged_photos(sow_id: int, token: str, page, item) -> List[str]:
+    folder = import_folder(sow_id, token)
+    if not folder.exists():
+        return []
+    names = [p.name for p in folder.glob(f"{int(page)}_{int(item)}_*.jpg")]
+    return sorted(names, key=lambda n: int(n.rsplit("_", 1)[1].split(".")[0]))
+
+
+def adopt_staged_photo(sow_id: int, token: str, name: str) -> Optional[str]:
+    """Moves one staged report photo into the SOW's folder; returns its stored name."""
+    src = import_folder(sow_id, token) / Path(name).name
+    if not src.is_file():
+        return None
+    final = f"{uuid4().hex}.jpg"
+    shutil.move(str(src), str(sow_folder(sow_id) / final))
+    return final
+
+
+def _pdf_image(path: Path):
+    """A small copy for the PDF (bytes buffer)."""
+    try:
+        img = Image.open(path)
+        img.thumbnail((PDF_PHOTO_SIDE, PDF_PHOTO_SIDE))
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=70)
+        buf.seek(0)
+        return buf, img.size
+    except Exception:
+        return None, None

@@ -6,7 +6,7 @@
   <div>
     <a class="muted" href="/tools/sow/{{ sow.id }}" style="font-size:13px; display:block;">← Back to {{ sow.title }}</a>
     <h2 class="page-title">Inspection report</h2>
-    <p class="page-subtitle">{{ filename }}{% if items %} · {{ items|length }} issues found{% endif %}</p>
+    <p class="page-subtitle">{{ filename }}{% if items %} · {{ items|length }} issues found{% if photo_total %} · {{ photo_total }} photos{% endif %}{% endif %}</p>
   </div>
 </div>
 
@@ -14,6 +14,7 @@
 <div class="card"><p style="margin:0;" class="profit-down">{{ error }}</p></div>
 {% else %}
 <form method="post" action="/tools/sow/{{ sow.id }}/import/confirm" id="import-form">
+<input type="hidden" name="import_token" value="{{ token }}">
 <div class="card">
   <div class="card-head-row">
     <h3 style="margin:0;">Check the list <span class="muted" style="font-weight:400; font-size:13px;" id="take-count"></span></h3>
@@ -25,7 +26,7 @@
       <button type="button" class="secondary small" data-bulk="color">Red = Must, blue = Optional</button>
     </div>
   </div>
-  <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. You can fix the location and wording now or later. The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
+  <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. You can fix the location and wording now or later. An item's photos go onto its first ticked line (when one item has several issues, the photos show once). The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
   <div style="overflow-x:auto;">
   <table class="sow-import-table">
     <thead><tr><th></th><th></th><th>Location</th><th>Work to be done</th><th>Must / Optional</th>{% if sow.groups %}<th>Section</th>{% endif %}</tr></thead>
@@ -36,7 +37,17 @@
         <td><input type="checkbox" name="take_{{ i }}" value="1" checked aria-label="Add this item"></td>
         <td><span class="sow-dot {{ it.priority or '' }}" title="{{ 'Top priority (red)' if it.priority == 'red' else 'Lower priority (blue)' if it.priority == 'blue' else '' }}"></span></td>
         <td><input type="text" name="location_{{ i }}" value="{{ it.location }}" maxlength="120" style="width:170px;"></td>
-        <td><textarea name="work_{{ i }}" rows="2">{{ it.work }}</textarea><span class="muted" style="font-size:11px;">Report page {{ it.page }}</span></td>
+        <td>
+          <textarea name="work_{{ i }}" rows="2">{{ it.work }}</textarea>
+          <span class="muted" style="font-size:11px;">Report page {{ it.page }}</span>
+          {% set ph = photos_for[i] %}
+          {% if ph %}
+          <div class="sow-import-photos">
+            <label class="sow-import-photo-toggle"><input type="checkbox" name="photos_{{ it.page }}_{{ it.item_no }}" value="1" checked> Include {{ ph|length }} photo{{ 's' if ph|length != 1 }}</label>
+            <div class="sow-thumbs">{% for name in ph %}<a href="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}" target="_blank"><img src="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>
+          </div>
+          {% endif %}
+        </td>
         <td>
           <select name="must_{{ i }}" class="import-must" data-color="{{ it.priority or '' }}">
             <option value="1" {{ 'selected' if it.must }}>Must</option>
@@ -44,6 +55,7 @@
           </select>
           <input type="hidden" name="priority_{{ i }}" value="{{ it.priority or '' }}">
           <input type="hidden" name="page_{{ i }}" value="{{ it.page or '' }}">
+          <input type="hidden" name="item_{{ i }}" value="{{ it.item_no or '' }}">
         </td>
         {% if sow.groups %}
         <td>

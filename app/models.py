@@ -1121,6 +1121,26 @@ class SowLine(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     sow: Mapped[Sow] = relationship(back_populates="lines")
+    photos: Mapped[list["SowPhoto"]] = relationship(
+        back_populates="line", order_by="(SowPhoto.position, SowPhoto.id)")
+
+
+class SowPhoto(Base):
+    """A photo on a SOW line - from the inspection report or uploaded by Tal.
+    Stored under uploads/sow/<sow_id>/. line_id is emptied (not the row deleted)
+    when its line is deleted, so Undo can bring the photos back; such loose
+    photos are cleaned up later."""
+    __tablename__ = "sow_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sow_id: Mapped[int] = mapped_column(ForeignKey("sows.id", ondelete="CASCADE"), index=True)
+    line_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sow_lines.id", ondelete="SET NULL"), nullable=True, index=True)
+    filename: Mapped[str] = mapped_column(String(80))
+    source: Mapped[str] = mapped_column(String(10), default="upload")  # "report" / "upload"
+    position: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    line: Mapped[Optional[SowLine]] = relationship(back_populates="photos")
 
 
 class SowQuote(Base):

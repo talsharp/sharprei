@@ -45,6 +45,7 @@
           <span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Must' if line.must else 'Optional' }}</span>
         </div>
         <div class="sow-public-work">{{ line.work }}</div>
+        {% if line.photos %}<div class="sow-thumbs sow-public-thumbs">{% for ph in line.photos %}<a href="/s/{{ token }}/p/{{ ph.id }}" target="_blank"><img src="/s/{{ token }}/p/{{ ph.id }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>{% endif %}
         <div class="sow-public-inputs">
           <label class="sow-price-field"><span>$</span><input type="text" name="price_{{ line.id }}" inputmode="decimal" placeholder="Price"
                  value="{{ ('%g'|format(p.price|float)) if p and p.price is not none else '' }}" data-must="{{ '1' if line.must else '0' }}" aria-label="Price for line {{ ns.n }}"></label>

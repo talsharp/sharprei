@@ -4,22 +4,29 @@ Editor under /tools/sow (login), contractor pages at /s/<token> (public link,
 served on the public address like the deal pages)."""
 
 import json
-from datetime import datetime
-from typing import Optional
+import shutil
+from datetime import datetime, timedelta
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import ServiceProvider, Sow, SowGroup, SowLine, SowQuote, SowQuotePrice
-from app.sow import build_pdf, new_token, ordered_lines, parse_inspection_report, quote_totals, sections
+from app.models import ServiceProvider, Sow, SowGroup, SowLine, SowPhoto, SowQuote, SowQuotePrice
+from app.sow import (
+    adopt_staged_photo, build_pdf, clean_old_imports, extract_item_photos, import_folder, new_token, ordered_lines,
+    parse_inspection_report, photo_path, quote_totals, save_photo, sections, sow_folder, stage_report_photos,
+    staged_photos,
+)
 
 DEFAULT_GROUPS = ["Main work", "Additional / small fixes"]
 MAX_REPORT_MB = 40
+MAX_PHOTO_MB = 25
+LOOSE_PHOTO_KEEP = timedelta(hours=1)  # photos of a deleted line wait this long for Undo
 
 
 def _int(value) -> Optional[int]:
@@ -67,6 +74,20 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             "share_base": _share_base(request), "submitted": [q for q in sow.quotes if q.submitted_at],
         }
 
+    def _delete_photo(db: Session, photo: SowPhoto) -> None:
+        path = photo_path(photo.sow_id, photo.filename)
+        if path:
+            path.unlink(missing_ok=True)
+        db.delete(photo)
+
+    def _clean_loose_photos(db: Session, sow: Sow) -> None:
+        old = db.query(SowPhoto).filter(SowPhoto.sow_id == sow.id, SowPhoto.line_id.is_(None),
+                                        SowPhoto.created_at < datetime.utcnow() - LOOSE_PHOTO_KEEP).all()
+        for photo in old:
+            _delete_photo(db, photo)
+        if old:
+            db.commit()
+
     def _line_row(request: Request, db: Session, line: SowLine):
         sow = line.sow
         return templates.TemplateResponse("_sow_line.html", {"request": request, "line": line, "sow": sow})
@@ -96,6 +117,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         sow = db.get(Sow, sow_id)
         if not sow:
             return RedirectResponse("/tools/sow", status_code=303)
+        _clean_loose_photos(db, sow)
         return templates.TemplateResponse("tools_sow_detail.html", _detail_context(request, db, sow))
 
     @router.post("/tools/sow/{sow_id}/update")
@@ -118,8 +140,11 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             line_ids = [l.id for l in sow.lines]
             if line_ids:
                 db.query(SowQuotePrice).filter(SowQuotePrice.line_id.in_(line_ids)).delete(synchronize_session=False)
+            db.query(SowPhoto).filter(SowPhoto.sow_id == sow.id).delete(synchronize_session=False)
+            folder = sow_folder(sow.id)
             db.delete(sow)
             db.commit()
+            shutil.rmtree(folder, ignore_errors=True)
         return RedirectResponse("/tools/sow", status_code=303)
 
     @router.get("/tools/sow/{sow_id}/pdf")
@@ -168,8 +193,13 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         line = db.get(SowLine, line_id)
         if line:
             db.query(SowQuotePrice).filter(SowQuotePrice.line_id == line.id).delete(synchronize_session=False)
+            photo_ids = [p.id for p in line.photos]
+            for photo in line.photos:  # kept a while, so Undo brings them back
+                photo.line_id = None
+                photo.created_at = datetime.utcnow()
             db.delete(line)
             db.commit()
+            return {"photo_ids": photo_ids}
         return Response(status_code=204)
 
     @router.post("/tools/sow/{sow_id}/lines/restore")
@@ -186,8 +216,55 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
                        must=bool(data.get("must")), inspection_priority=data.get("inspection_priority") or None,
                        inspection_page=_int(data.get("inspection_page")))
         db.add(line)
+        db.flush()
+        for pid in data.get("photo_ids") or []:
+            photo = db.get(SowPhoto, _int(pid))
+            if photo and photo.sow_id == sow.id and photo.line_id is None:
+                photo.line_id = line.id
         db.commit()
-        return {"id": line.id}
+        db.refresh(line)
+        return {"id": line.id, "html": templates.get_template("_sow_line.html").render(line=line, sow=sow, request=request)}
+
+    @router.post("/tools/sow/lines/{line_id}/photos")
+    async def line_photos_add(line_id: int, request: Request, photos: List[UploadFile] = File(...), db: Session = Depends(get_db)):
+        line = db.get(SowLine, line_id)
+        if not line:
+            return Response(status_code=404)
+        pos = max((p.position for p in line.photos), default=0)
+        for upload in photos:
+            data = await upload.read()
+            if not data or len(data) > MAX_PHOTO_MB * 1024 * 1024:
+                continue
+            name = save_photo(line.sow_id, data)
+            if name:
+                pos += 1
+                db.add(SowPhoto(sow_id=line.sow_id, line_id=line.id, filename=name, source="upload", position=pos))
+        db.commit()
+        db.refresh(line)
+        return _line_row(request, db, line)
+
+    @router.post("/tools/sow/photos/{photo_id}/delete")
+    def photo_delete(photo_id: int, db: Session = Depends(get_db)):
+        photo = db.get(SowPhoto, photo_id)
+        if photo:
+            _delete_photo(db, photo)
+            db.commit()
+        return Response(status_code=204)
+
+    @router.get("/tools/sow/photos/{photo_id}")
+    def photo_file(photo_id: int, db: Session = Depends(get_db)):
+        photo = db.get(SowPhoto, photo_id)
+        path = photo_path(photo.sow_id, photo.filename) if photo else None
+        if not path:
+            return Response(status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @router.get("/tools/sow/{sow_id}/import/{token}/{name}")
+    def staged_photo_file(sow_id: int, token: str, name: str):
+        path = import_folder(sow_id, token) / name.split("/")[-1]
+        if not path.is_file():
+            return Response(status_code=404)
+        return FileResponse(path, media_type="image/jpeg")
 
     @router.post("/tools/sow/{sow_id}/order")
     async def lines_order(sow_id: int, request: Request, db: Session = Depends(get_db)):
@@ -276,6 +353,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         data = await report.read()
         error = None
         items = []
+        token, staged = "", {}
         if len(data) > MAX_REPORT_MB * 1024 * 1024:
             error = f"The file is bigger than {MAX_REPORT_MB} MB."
         else:
@@ -283,13 +361,26 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
                 items = parse_inspection_report(data)
             except Exception:  # not a PDF, or a damaged one
                 error = "This file couldn't be read as a PDF."
+            if items:
+                clean_old_imports(sow.id)
+                token = new_token()
+                try:
+                    staged = stage_report_photos(sow.id, token, extract_item_photos(data))
+                except Exception:  # photos are a bonus - the items still come in without them
+                    staged = {}
             if not error and not items:
                 error = ("No items were found. This reader knows reports with a \"Report Summary\" that lists "
                          "\"Page N Item: K\" entries (like High Touch Home Inspections). Send the report to Claude "
                          "and the reader can be taught this format.")
+        # Each item's photos are offered once - on its first issue (several issues can share an item).
+        photos_for, seen = [], set()
+        for it in items:
+            photos_for.append(staged.get(it.key, []) if it.key not in seen else [])
+            seen.add(it.key)
         return templates.TemplateResponse("tools_sow_import.html", {
             "request": request, "active": "sow", "sow": sow, "items": items, "error": error,
-            "filename": report.filename or "inspection report",
+            "filename": report.filename or "inspection report", "token": token, "photos_for": photos_for,
+            "photo_total": sum(len(v) for v in photos_for),
         })
 
     @router.post("/tools/sow/{sow_id}/import/confirm")
@@ -301,6 +392,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         valid_groups = {g.id for g in sow.groups}
         pos = _next_position(db, sow.id)
         added = 0
+        token = (form.get("import_token") or "").strip()
+        given = set()  # (page, item) whose photos already went onto a line
         for key in form.keys():
             if not key.startswith("take_"):
                 continue
@@ -309,15 +402,26 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             if not work:
                 continue
             gid = _int(form.get(f"group_{i}"))
-            db.add(SowLine(
+            line = SowLine(
                 sow_id=sow.id, group_id=gid if gid in valid_groups else (sow.groups[0].id if sow.groups else None),
                 position=pos, location=(form.get(f"location_{i}") or "").strip()[:120], work=work,
                 must=form.get(f"must_{i}") == "1", inspection_priority=(form.get(f"priority_{i}") or None),
                 inspection_page=_int(form.get(f"page_{i}")),
-            ))
+            )
+            db.add(line)
+            db.flush()
+            page, item = _int(form.get(f"page_{i}")), _int(form.get(f"item_{i}"))
+            if token and page is not None and item is not None and (page, item) not in given and form.get(f"photos_{page}_{item}") == "1":
+                given.add((page, item))
+                for n, name in enumerate(staged_photos(sow.id, token, page, item)):
+                    final = adopt_staged_photo(sow.id, token, name)
+                    if final:
+                        db.add(SowPhoto(sow_id=sow.id, line_id=line.id, filename=final, source="report", position=n))
             pos += 1
             added += 1
         db.commit()
+        if token:
+            shutil.rmtree(import_folder(sow.id, token), ignore_errors=True)
         return RedirectResponse(f"/tools/sow/{sow.id}?imported={added}#lines", status_code=303)
 
     # ---------- contractor links ----------
@@ -383,6 +487,15 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         quote.submitted_at = datetime.utcnow()
         db.commit()
         return RedirectResponse(f"/s/{token}?saved=1", status_code=303)
+
+    @router.get("/s/{token}/p/{photo_id}")
+    def public_photo(token: str, photo_id: int, db: Session = Depends(get_db)):
+        quote = _public(token, db)
+        photo = db.get(SowPhoto, photo_id) if quote else None
+        path = photo_path(photo.sow_id, photo.filename) if photo and photo.sow_id == quote.sow_id and photo.line_id else None
+        if not path:
+            return Response(status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
     @router.get("/s/{token}/pdf")
     def public_pdf(token: str, db: Session = Depends(get_db)):
