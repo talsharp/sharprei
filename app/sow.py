@@ -48,6 +48,8 @@ HEADING_RE = re.compile(r"^(\d+)\.\s+\S")
 PHOTO_MAX_SIDE = 1600
 PHOTO_QUALITY = 82
 PDF_PHOTO_SIDE = 700  # smaller copies inside PDFs keep the file light
+# Shown at the top of every contractor page and PDF (Tal, 2026-12-01).
+COMPANY_NAME = "3Rivers Buys Houses LLC"
 PAGE_FOOTER_RE = re.compile(r"^Page\s+\d+\s+of\s+\d+$")
 RED = (1.0, 0.2, 0.0)
 BLUE = (0.0, 0.0, 1.0)
@@ -232,6 +234,17 @@ def filter_lines(lines, need: str = "", category: str = "") -> list:
     return out
 
 
+def group_by_category(lines, order: List[str]) -> List[tuple]:
+    """[(category or None, [lines])] in Tal's category order (Tools › SOW › Categories);
+    inside a category the list's own order is kept; lines with no category come last."""
+    rank = {name: i for i, name in enumerate(order)}
+    blocks: Dict[Optional[str], list] = {}
+    for line in lines:
+        blocks.setdefault(line.category or None, []).append(line)
+    names = sorted((n for n in blocks if n), key=lambda n: (rank.get(n, len(rank)), n.lower()))
+    return [(n, blocks[n]) for n in names] + ([(None, blocks[None])] if None in blocks else [])
+
+
 def quote_lines(sow, quote) -> list:
     """The lines a contractor is asked to price, in list order."""
     lines = ordered_lines(sow)
@@ -296,7 +309,7 @@ def _pdf_photos(pdf, line) -> None:
     pdf.set_y(pdf.get_y() + row_h + gap)
 
 
-def build_pdf(sow, quote=None, lines=None, subtitle: str = "") -> bytes:
+def build_pdf(sow, quote=None, lines=None, subtitle: str = "", category_order: Optional[List[str]] = None) -> bytes:
     from fpdf import FPDF
 
     prices = quote.price_map() if quote else {}
@@ -304,6 +317,10 @@ def build_pdf(sow, quote=None, lines=None, subtitle: str = "") -> bytes:
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.set_margins(14, 14, 14)
     pdf.add_page()
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(31, 58, 95)
+    pdf.cell(0, 6, _latin(COMPANY_NAME), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0, 0, 0)
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 9, _latin("Scope of Work"), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 12)
@@ -333,7 +350,10 @@ def build_pdf(sow, quote=None, lines=None, subtitle: str = "") -> bytes:
     n = 0
     if lines is None:
         lines = quote_lines(sow, quote)
-    for block in [lines] if lines else []:
+    for cat, block in group_by_category(lines, category_order or []):
+        pdf.ln(2)
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, _latin(cat or "Other"), new_x="LMARGIN", new_y="NEXT")
         header_row()
         pdf.set_font("Helvetica", "", 9)
         for line in block:

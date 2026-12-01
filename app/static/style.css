@@ -1219,3 +1219,25 @@ button.nav-group.nav-toggle:hover { background: var(--panel-soft); }
 .sow-quote-form { display: flex; flex-direction: column; gap: 8px; }
 .sow-quote-cats { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
 .sow-quote-cats label { display: inline-flex; gap: 5px; align-items: center; }
+
+/* SOW: category order, contractor page filters + company, photo slider */
+.sow-cat-chip { cursor: grab; }
+.sow-cat-chip.dragging { opacity: .45; }
+.sow-cat-grip { color: var(--muted); font-size: 11px; margin-right: 4px; }
+.sow-public-company { font-weight: 800; color: var(--navy); font-size: 15px; letter-spacing: .01em; margin-bottom: 2px; }
+.sow-public-filters { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 6px; position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 8px 0; }
+.sow-public-filters .sow-filter-group { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.sow-public-filters .filter-chip { white-space: nowrap; }
+.sow-public-cat-block[hidden], .sow-public-line[hidden] { display: none; }
+body.gal-lock { overflow: hidden; }
+.gal-overlay { position: fixed; inset: 0; background: rgba(10, 14, 22, .92); z-index: 1000; display: none; align-items: center; justify-content: center; }
+.gal-overlay.open { display: flex; }
+.gal-img { max-width: 92vw; max-height: 84vh; object-fit: contain; border-radius: 6px; user-select: none; }
+.gal-overlay button { position: absolute; background: rgba(255, 255, 255, .12); color: #fff; border: none; box-shadow: none; border-radius: 50%; width: 48px; height: 48px; font-size: 30px; line-height: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
+.gal-overlay button:hover { background: rgba(255, 255, 255, .25); }
+.gal-close { top: 14px; right: 14px; font-size: 28px !important; }
+.gal-prev { left: 14px; top: 50%; transform: translateY(-50%); }
+.gal-next { right: 14px; top: 50%; transform: translateY(-50%); }
+.gal-overlay.single .gal-prev, .gal-overlay.single .gal-next { display: none; }
+.gal-count { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; color: #fff; font-size: 14px; opacity: .85; }
+@media (max-width: 600px) { .gal-prev, .gal-next { top: auto !important; bottom: 10px; transform: none !important; } }

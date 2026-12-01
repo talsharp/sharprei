@@ -107,10 +107,11 @@
   <p class="muted sow-filter-empty" hidden>Nothing matches these filters.</p>
 
   <details class="sow-cat-manage">
-    <summary>Categories ({{ categories|length }})</summary>
-    <div class="sow-cat-chips">
+    <summary>Categories ({{ categories|length }}) · set their order</summary>
+    <div class="sow-cat-chips" id="cat-order">
       {% for c in categories %}
-      <form method="post" action="/tools/sow/categories/{{ c.id }}/delete" class="sow-cat-chip">
+      <form method="post" action="/tools/sow/categories/{{ c.id }}/delete" class="sow-cat-chip" draggable="true" data-id="{{ c.id }}">
+        <span class="sow-cat-grip" aria-hidden="true">⋮⋮</span>
         <input type="hidden" name="back" value="/tools/sow/{{ sow.id }}?view={{ view }}#lines">
         <span>{{ c.name }}</span>
         <button type="submit" title="Take off the list{{ ' (lines that use it keep it)' if c.name in used_categories }}" aria-label="Remove {{ c.name }}">×</button>
@@ -122,7 +123,7 @@
         <button type="submit" class="secondary small">Add</button>
       </form>
     </div>
-    <p class="muted" style="font-size:12px; margin:6px 0 0;">The categories offered on every line, in all your SOWs. "+ New category…" in any dropdown adds one here too. Removing one only takes it off the list.</p>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;"><strong>Drag a category to set the order</strong> - e.g. Paint first, then Flooring. This order is used in "By category", the filters, the contractor's page, the PDF and the quote comparison. The list is shared by all your SOWs; "+ New category…" in any dropdown adds one here too, and × only takes it off the list. <span class="sow-saved" id="order-saved" hidden>✓ Order saved</span></p>
   </details>
 </div>
 
@@ -186,7 +187,9 @@
     </thead>
     <tbody>
       {% set ns = namespace(n=0) %}
-      {% for line in lines %}
+      {% for cat, cat_lines in sow_group_by_category(lines, category_order) %}
+      <tr class="sow-compare-group"><td colspan="{{ 4 + submitted|length }}">{{ cat or 'Other' }}</td></tr>
+      {% for line in cat_lines %}
       {% set ns.n = ns.n + 1 %}
       {% set row_prices = [] %}
       {% for q in submitted %}{% set p = q.price_map().get(line.id) %}{% if p and p.price is not none %}{% set _ = row_prices.append(p.price|float) %}{% endif %}{% endfor %}
@@ -205,6 +208,7 @@
         {% endfor %}
       </tr>
       {% endfor %}
+      {% endfor %}
     </tbody>
     <tfoot>
       {% for key, label in [('must', 'Need to fix'), ('optional', 'Need to check'), ('total', 'Total')] %}
@@ -219,9 +223,33 @@
 </div>
 {% endif %}
 
+<script src="/static/sow_gallery.js?v={{ STATIC_VERSION }}"></script>
 <script>
 (function() {
   var SOW = {{ sow.id }}, VIEW = '{{ view }}';
+  // ----- category order: drag the chips -----
+  var catBox = document.getElementById('cat-order'), catDrag = null;
+  if (catBox) {
+    catBox.querySelectorAll('.sow-cat-chip').forEach(function(chip) {
+      chip.addEventListener('dragstart', function(e) { catDrag = chip; chip.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', chip.dataset.id); });
+      chip.addEventListener('dragend', function() {
+        chip.classList.remove('dragging');
+        if (!catDrag) return;
+        catDrag = null;
+        var ids = Array.prototype.map.call(catBox.querySelectorAll('.sow-cat-chip'), function(c) { return c.dataset.id; });
+        fetch('/tools/sow/category-order', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids: ids})})
+          .then(function(r) { if (!r.ok) throw new Error(r.status); location.hash = 'categories'; location.reload(); })
+          .catch(function() { alert('Could not save the order - try again.'); });
+      });
+      chip.addEventListener('dragover', function(e) {
+        if (!catDrag || catDrag === chip) return;
+        e.preventDefault();
+        var box = chip.getBoundingClientRect();
+        catBox.insertBefore(catDrag, e.clientX < box.left + box.width / 2 ? chip : chip.nextSibling);
+      });
+    });
+    if (location.hash === '#categories') catBox.closest('details').open = true;
+  }
   document.querySelectorAll('#lines .view-toggle a').forEach(function(a) {
     a.addEventListener('click', function() { document.cookie = 'sow_view=' + a.dataset.view + '; path=/tools/sow; max-age=31536000'; });
   });

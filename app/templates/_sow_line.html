@@ -10,7 +10,7 @@
   </select>
   <div class="sow-work-cell">
     <textarea class="sow-work" rows="1" aria-label="Work to be done">{{ line.work }}</textarea>
-    <div class="sow-photos">
+    <div class="sow-photos" data-gallery>
       {% for ph in line.photos %}<span class="sow-photo" data-id="{{ ph.id }}"><a href="/tools/sow/photos/{{ ph.id }}" target="_blank"><img src="/tools/sow/photos/{{ ph.id }}" alt="Photo" loading="lazy"></a><button type="button" class="sow-photo-del" title="Remove this photo">×</button></span>{% endfor %}
       <label class="sow-photo-add" title="Add photos (optional)">+ Photo<input type="file" accept="image/*" multiple hidden></label>
     </div>

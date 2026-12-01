@@ -52,7 +52,7 @@
           {% if ph %}
           <div class="sow-import-photos">
             <label class="sow-import-photo-toggle"><input type="checkbox" name="photos_{{ it.page }}_{{ it.item_no }}" value="1" checked> Include {{ ph|length }} photo{{ 's' if ph|length != 1 }}</label>
-            <div class="sow-thumbs">{% for name in ph %}<a href="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}" target="_blank"><img src="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>
+            <div class="sow-thumbs" data-gallery>{% for name in ph %}<a href="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}"><img src="/tools/sow/{{ sow.id }}/import/{{ token }}/{{ name }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>
           </div>
           {% endif %}
         </td>
@@ -77,6 +77,7 @@
 </div>
 </form>
 
+<script src="/static/sow_gallery.js?v={{ STATIC_VERSION }}"></script>
 <script>
 (function() {
   var rows = document.querySelectorAll('.import-row');

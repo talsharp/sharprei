@@ -13,6 +13,7 @@
   <main class="sow-public-main">
     <header class="sow-public-head">
       <div>
+        <div class="sow-public-company">{{ SOW_COMPANY }}</div>
         <div class="muted" style="font-size:13px;">Scope of work</div>
         <h1>{{ sow.title }}</h1>
         <div class="muted" style="font-size:13px;">For {{ quote.contractor_name }}</div>
@@ -30,19 +31,36 @@
 
     <p class="muted sow-public-help">Type your price for each line (leave blank if you don't do that work). <strong>Need to fix</strong> = will be done. <strong>Need to check</strong> = please price it - we'll decide after seeing the quote.</p>
 
+    <div class="sow-public-filters">
+      <div class="sow-filter-group" role="group" aria-label="Need to">
+        <button type="button" class="filter-chip active" data-need="">All</button>
+        <button type="button" class="filter-chip" data-need="fix">Need to fix</button>
+        <button type="button" class="filter-chip" data-need="check">Need to check</button>
+      </div>
+      {% if blocks|length > 1 %}
+      <div class="sow-filter-group" role="group" aria-label="Category">
+        <button type="button" class="filter-chip active" data-cat="">All categories</button>
+        {% for cat, block in blocks %}<button type="button" class="filter-chip" data-cat="{{ cat or '-' }}">{{ cat or 'Other' }} <span class="chip-count">{{ block|length }}</span></button>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
     <form method="post" action="/s/{{ token }}" id="quote-form">
       {% set ns = namespace(n=0) %}
-      {% for line in lines %}
+      {% for cat, block in blocks %}
+      <section class="sow-public-cat-block" data-cat="{{ cat or '-' }}">
+      <h2 class="sow-public-group">{{ cat or 'Other' }}</h2>
+      {% for line in block %}
       {% set ns.n = ns.n + 1 %}
       {% set p = prices.get(line.id) %}
-      <div class="sow-public-line">
+      <div class="sow-public-line" data-need="{{ 'fix' if line.must else 'check' }}">
         <div class="sow-public-line-top">
           <span class="sow-public-num">{{ ns.n }}</span>
-          <span class="sow-public-loc">{{ line.location or '' }}{% if line.category %} <span class="sow-public-cat">{{ line.category }}</span>{% endif %}</span>
+          <span class="sow-public-loc">{{ line.location or '' }}</span>
           <span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Need to fix' if line.must else 'Need to check' }}</span>
         </div>
         <div class="sow-public-work">{{ line.work }}</div>
-        {% if line.photos %}<div class="sow-thumbs sow-public-thumbs">{% for ph in line.photos %}<a href="/s/{{ token }}/p/{{ ph.id }}" target="_blank"><img src="/s/{{ token }}/p/{{ ph.id }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>{% endif %}
+        {% if line.photos %}<div class="sow-thumbs sow-public-thumbs" data-gallery>{% for ph in line.photos %}<a href="/s/{{ token }}/p/{{ ph.id }}"><img src="/s/{{ token }}/p/{{ ph.id }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>{% endif %}
         <div class="sow-public-inputs">
           <label class="sow-price-field"><span>$</span><input type="text" name="price_{{ line.id }}" inputmode="decimal" placeholder="Price"
                  value="{{ ('%g'|format(p.price|float)) if p and p.price is not none else '' }}" data-must="{{ '1' if line.must else '0' }}" aria-label="Price for line {{ ns.n }}"></label>
@@ -50,6 +68,9 @@
         </div>
       </div>
       {% endfor %}
+      </section>
+      {% endfor %}
+      <p class="muted sow-public-none" hidden>Nothing matches these filters.</p>
 
       <label class="sow-public-notes-field">Notes for the owner (optional)
         <textarea name="contractor_notes" rows="3" placeholder="e.g. Price includes materials. Can start in 2 weeks.">{{ quote.contractor_notes or '' }}</textarea>
@@ -63,7 +84,28 @@
       <button type="submit" class="sow-public-submit">{{ 'Send updated quote' if quote.submitted_at else 'Send quote' }}</button>
     </form>
   </main>
+<script src="/static/sow_gallery.js?v={{ STATIC_VERSION }}"></script>
 <script>
+(function() {
+  // Filters: need to fix / check, and category (only hides lines - every price is still sent).
+  var need = '', cat = '';
+  function filter() {
+    document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.classList.toggle('active', c.dataset.need === need); });
+    document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.classList.toggle('active', c.dataset.cat === cat); });
+    var any = false;
+    document.querySelectorAll('.sow-public-cat-block').forEach(function(b) {
+      var inCat = !cat || b.dataset.cat === cat, shown = 0;
+      b.querySelectorAll('.sow-public-line').forEach(function(l) {
+        var ok = inCat && (!need || l.dataset.need === need);
+        l.hidden = !ok; if (ok) shown++;
+      });
+      b.hidden = !shown; if (shown) any = true;
+    });
+    document.querySelector('.sow-public-none').hidden = any;
+  }
+  document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.addEventListener('click', function() { need = c.dataset.need; filter(); }); });
+  document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.addEventListener('click', function() { cat = c.dataset.cat; filter(); }); });
+})();
 (function() {
   function n(v) { v = String(v || '').replace(/[$,\s]/g, ''); var x = parseFloat(v); return isNaN(x) ? 0 : x; }
   function fmt(v) { return '$' + Math.round(v).toLocaleString('en-US'); }

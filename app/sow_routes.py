@@ -18,7 +18,7 @@ from app import config
 from app.database import get_db
 from app.models import ServiceProvider, Sow, SowCategory, SowLine, SowPhoto, SowQuote, SowQuotePrice
 from app.sow import (
-    adopt_staged_photo, build_pdf, clean_old_imports, extract_item_photos, filter_lines, import_folder, new_token,
+    COMPANY_NAME, adopt_staged_photo, build_pdf, group_by_category, clean_old_imports, extract_item_photos, filter_lines, import_folder, new_token,
     ordered_lines, parse_inspection_report, photo_path, quote_lines, quote_totals, save_photo, sections, sow_folder,
     stage_report_photos, staged_photos,
 )
@@ -59,6 +59,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     templates.env.globals["sow_sections"] = sections
     templates.env.globals["sow_totals"] = quote_totals
     templates.env.globals["sow_quote_lines"] = quote_lines
+    templates.env.globals["sow_group_by_category"] = group_by_category
+    templates.env.globals["SOW_COMPANY"] = COMPANY_NAME
 
     def _share_base(request: Request) -> str:
         return config.PUBLIC_URL or config.BASE_URL or str(request.base_url).rstrip("/")
@@ -103,6 +105,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             "share_base": _share_base(request), "submitted": [q for q in sow.quotes if q.submitted_at],
             "categories": categories, "view": view if view in ("list", "category") else "list",
             "by_category": by_category, "lines": ordered_lines(sow),
+            "category_order": [c.name for c in categories],
             "sow_cats": [(c, len(ls)) for c, ls in by_category],  # categories used in this SOW, with counts
             "used_categories": {l.category for s in db.query(Sow).all() for l in s.lines if l.category},
         }
@@ -188,7 +191,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         parts = [{"fix": "Need to fix", "check": "Need to check"}.get(need, ""),
                  "No category" if category == "-" else category]
         subtitle = "Showing: " + " · ".join(p for p in parts if p) if any(parts) else ""
-        return Response(build_pdf(sow, lines=lines, subtitle=subtitle), media_type="application/pdf",
+        return Response(build_pdf(sow, lines=lines, subtitle=subtitle, category_order=[c.name for c in _categories(db)]), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{_pdf_name(sow)}"'})
 
     # ---------- lines ----------
@@ -407,6 +410,18 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         db.commit()
         return RedirectResponse(back if back.startswith("/tools/sow") else "/tools/sow", status_code=303)
 
+    @router.post("/tools/sow/category-order")
+    async def categories_order(request: Request, db: Session = Depends(get_db)):
+        """Body: {"ids": [4, 1, 7, ...]} - Tal's order for the categories."""
+        data = await request.json()
+        cats = {c.id: c for c in _categories(db)}
+        ids = [i for i in (_int(x) for x in data.get("ids", [])) if i in cats]
+        rest = [c.id for c in cats.values() if c.id not in ids]
+        for pos, cid in enumerate(ids + rest):
+            cats[cid].position = pos
+        db.commit()
+        return Response(status_code=204)
+
     @router.post("/tools/sow/categories/{category_id}/delete")
     def category_delete(category_id: int, back: str = Form(""), db: Session = Depends(get_db)):
         """Takes it off the list only; lines that use it keep their category."""
@@ -457,9 +472,10 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not preview and not quote.opened_at:
             quote.opened_at = datetime.utcnow()
             db.commit()
+        lines = quote_lines(quote.sow, quote)
         return templates.TemplateResponse("sow_public.html", {
             "request": request, "quote": quote, "sow": quote.sow, "prices": quote.price_map(),
-            "lines": quote_lines(quote.sow, quote),
+            "lines": lines, "blocks": group_by_category(lines, [c.name for c in _categories(db)]),
             "preview": bool(preview), "saved": bool(saved), "token": token,
         })
 
@@ -502,7 +518,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not quote:
             return Response(status_code=404)
         sow = quote.sow
-        return Response(build_pdf(sow, quote if quote.prices else None, lines=quote_lines(sow, quote)), media_type="application/pdf",
+        return Response(build_pdf(sow, quote if quote.prices else None, lines=quote_lines(sow, quote),
+                                  category_order=[c.name for c in _categories(db)]), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{_pdf_name(sow, quote if quote.prices else None)}"'})
 
     return router
