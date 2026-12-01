@@ -27,6 +27,7 @@ from app.project_routes import build_router as build_project_router
 from app.buyer_routes import build_router as build_buyer_router
 from app.provider_routes import build_router as build_provider_router
 from app.smarter_contact import build_router as build_smarter_contact_router
+from app.sow_routes import build_router as build_sow_router
 from app.followups import get_follow_up_summaries, get_rounds_overview
 from app.weekly_import import (
     METRIC_FIELDS,
@@ -162,6 +163,7 @@ app.include_router(build_project_router(templates))
 app.include_router(build_buyer_router(templates))
 app.include_router(build_provider_router(templates))
 app.include_router(build_smarter_contact_router())
+app.include_router(build_sow_router(templates))
 auth.install(app, templates)
 monitor.install(app)
 

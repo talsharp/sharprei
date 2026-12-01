@@ -1,0 +1,320 @@
+{% extends "base.html" %}
+{% block title %}{{ sow.title }} · SOW{% endblock %}
+{% block content %}
+
+<div class="top-actions">
+  <div style="flex:1; min-width:260px;">
+    <a class="muted" href="/tools/sow" style="font-size:13px; display:block;">← All scopes of work</a>
+    <input type="text" id="sow-title" class="sow-title-input" value="{{ sow.title }}" maxlength="255" aria-label="House / title">
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <a class="btn secondary" href="/tools/sow/{{ sow.id }}/pdf">Download PDF</a>
+    <form method="post" action="/tools/sow/{{ sow.id }}/delete" onsubmit="return confirm('Delete this whole scope of work, with its contractor links and quotes? This can\'t be undone.');">
+      <button type="submit" class="danger">Delete</button>
+    </form>
+  </div>
+</div>
+
+{% if request.query_params.get('imported') %}
+<div class="sow-flash">✓ Added {{ request.query_params.get('imported') }} line{{ 's' if request.query_params.get('imported') != '1' }} from the inspection report.</div>
+{% endif %}
+
+<div class="grid-2 sow-top">
+  <div class="card">
+    <h3>Notes for the contractor</h3>
+    <textarea id="sow-notes" rows="3" placeholder="e.g. House is vacant, lockbox code on request. Please price each line separately.">{{ sow.notes or '' }}</textarea>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;">Shown at the top of every contractor's page and PDF. Saves by itself. <span class="sow-saved" id="notes-saved" hidden>✓ Saved</span></p>
+  </div>
+  <div class="card">
+    <h3>Add from an inspection report</h3>
+    <form method="post" action="/tools/sow/{{ sow.id }}/import" enctype="multipart/form-data" class="sow-import-form">
+      <input type="file" name="report" accept="application/pdf,.pdf" required>
+      <button type="submit">Read report</button>
+    </form>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;">Every issue in the report's summary is listed for you to check - untick what you don't want before adding. Red (top priority) items come in as Must, blue as Optional.</p>
+  </div>
+</div>
+
+<datalist id="sow-locations">{% for l in locations %}<option value="{{ l }}"></option>{% endfor %}</datalist>
+
+<div class="card" id="lines">
+  <div class="card-head-row">
+    <h3>Work list <span class="muted" style="font-weight:400; font-size:13px;" id="sow-count"></span></h3>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <form method="post" action="/tools/sow/{{ sow.id }}/groups/new" style="display:flex; gap:6px;">
+        <input type="text" name="name" placeholder="New section name" maxlength="120" style="width:180px;">
+        <button type="submit" class="secondary small">+ Add section</button>
+      </form>
+      {% if sow.groups %}
+      <form method="post" action="/tools/sow/{{ sow.id }}/groups/clear" onsubmit="return confirm('Remove all sections and keep every line in one list?');">
+        <button type="submit" class="secondary small" title="Remove the sections - every line stays, in one list">Use one list</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <div class="sow-columns"><span></span><span>Location</span><span>Work to be done</span><span>Must / Optional</span><span></span></div>
+
+  {% for group, lines in sow_sections(sow) %}
+  <section class="sow-section" data-group="{{ group.id if group else '' }}">
+    {% if group %}
+    <div class="sow-section-head">
+      <input type="text" class="sow-group-name" value="{{ group.name }}" maxlength="120" data-id="{{ group.id }}" aria-label="Section name">
+      <span class="muted sow-section-count"></span>
+      <form method="post" action="/tools/sow/groups/{{ group.id }}/delete" onsubmit="return confirm('Remove the section &quot;{{ group.name }}&quot;? Its lines are kept and move to {{ 'the first other section' if sow.groups|length > 1 else 'one plain list' }}.');">
+        <button type="submit" class="secondary small" title="Remove this section (its lines are kept)">Remove section</button>
+      </form>
+    </div>
+    {% endif %}
+    <div class="sow-list" data-group="{{ group.id if group else '' }}">
+      {% for line in lines %}{% include "_sow_line.html" %}{% endfor %}
+    </div>
+    <form class="sow-add" data-group="{{ group.id if group else '' }}" autocomplete="off">
+      <span></span>
+      <input type="text" name="location" placeholder="Location" maxlength="120" list="sow-locations">
+      <textarea name="work" rows="1" placeholder="+ Add work - e.g. Replace kitchen faucet"></textarea>
+      <select name="must" aria-label="Must or optional"><option value="1">Must</option><option value="0">Optional</option></select>
+      <button type="submit" class="small">Add</button>
+    </form>
+  </section>
+  {% endfor %}
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to reorder it or move it to another section. Location is free text.</p>
+</div>
+
+<div class="card" id="quotes">
+  <h3>Contractors</h3>
+  <form method="post" action="/tools/sow/{{ sow.id }}/quotes/new" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <input type="text" name="contractor_name" list="sow-providers" placeholder="Contractor name" required maxlength="120" style="min-width:240px;">
+    <datalist id="sow-providers">{% for p in providers %}<option value="{{ p.name }}"></option>{% endfor %}</datalist>
+    <button type="submit">Create private link</button>
+  </form>
+  <p class="muted" style="font-size:12px; margin:6px 0 12px;">Each contractor gets their own link: they see the list, type a price next to each line, and can download it as a PDF. Names from Service Providers are suggested as you type.</p>
+
+  {% if sow.quotes %}
+  <table class="sow-quotes-table">
+    <thead><tr><th>Contractor</th><th>Status</th><th>Quote</th><th>Link</th><th></th></tr></thead>
+    <tbody>
+      {% for q in sow.quotes %}
+      {% set t = sow_totals(sow, q) %}
+      {% set url = share_base ~ '/s/' ~ q.token %}
+      <tr>
+        <td><strong>{{ q.contractor_name }}</strong>{% if q.provider %} <a class="muted" href="/tools/providers/{{ q.provider.id }}" style="font-size:12px;">profile</a>{% endif %}</td>
+        <td>
+          {% if q.submitted_at %}<span class="badge badge-active">Quote in · {{ q.submitted_at.strftime('%b %d') }}</span>
+          {% elif q.opened_at %}<span class="badge badge-watchlist">Opened · {{ q.opened_at.strftime('%b %d') }}</span>
+          {% else %}<span class="badge badge-not_tried">Not opened yet</span>{% endif %}
+        </td>
+        <td>{% if q.submitted_at %}<strong>${{ "{:,.0f}".format(t.total) }}</strong> <span class="muted" style="font-size:12px;">{{ t.priced }}/{{ t.lines }} lines priced</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="secondary small copy-link" data-url="{{ url }}">Copy link</button>
+          <a class="btn secondary small" href="/s/{{ q.token }}?preview=1" target="_blank">See their page</a>
+        </td>
+        <td style="text-align:right;">
+          <form method="post" action="/tools/sow/quotes/{{ q.id }}/delete" onsubmit="return confirm('Delete {{ q.contractor_name }}\'s link{{ ' and their quote' if q.submitted_at }}? The link will stop working.');">
+            <button type="submit" class="danger small">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+{% if submitted %}
+<div class="card" id="compare">
+  <h3>Compare quotes</h3>
+  <div style="overflow-x:auto;">
+  <table class="sow-compare">
+    <thead>
+      <tr><th>#</th><th>Location</th><th>Work</th><th></th>{% for q in submitted %}<th class="num">{{ q.contractor_name }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% set ns = namespace(n=0) %}
+      {% set maps = submitted|map(attribute='id')|list %}
+      {% for group, lines in sow_sections(sow) %}
+      {% if group and lines %}<tr class="sow-compare-group"><td colspan="{{ 4 + submitted|length }}">{{ group.name }}</td></tr>{% endif %}
+      {% for line in lines %}
+      {% set ns.n = ns.n + 1 %}
+      {% set row_prices = [] %}
+      {% for q in submitted %}{% set p = q.price_map().get(line.id) %}{% if p and p.price is not none %}{% set _ = row_prices.append(p.price|float) %}{% endif %}{% endfor %}
+      {% set low = row_prices|min if row_prices|length > 1 else none %}
+      <tr>
+        <td class="muted">{{ ns.n }}</td>
+        <td>{{ line.location }}</td>
+        <td class="sow-compare-work">{{ line.work }}</td>
+        <td><span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Must' if line.must else 'Optional' }}</span></td>
+        {% for q in submitted %}
+        {% set p = q.price_map().get(line.id) %}
+        <td class="num {{ 'sow-low' if p and p.price is not none and low is not none and p.price|float == low }}" {% if p and p.note %}title="{{ p.note }}"{% endif %}>
+          {% if p and p.price is not none %}${{ "{:,.0f}".format(p.price|float) }}{% else %}<span class="muted">—</span>{% endif %}{% if p and p.note %} <span class="sow-note-dot" aria-label="Has a note">•</span>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      {% for key, label in [('must', 'Must items'), ('optional', 'Optional items'), ('total', 'Total')] %}
+      <tr class="{{ 'sow-total' if key == 'total' }}"><td colspan="4" style="text-align:right;">{{ label }}</td>
+        {% for q in submitted %}{% set t = sow_totals(sow, q) %}<td class="num">${{ "{:,.0f}".format(t[key]) }}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr><td colspan="4" style="text-align:right;" class="muted">Contractor notes</td>{% for q in submitted %}<td class="muted" style="font-size:12px; max-width:220px;">{{ q.contractor_notes or '' }}</td>{% endfor %}</tr>
+    </tfoot>
+  </table>
+  </div>
+  <p class="muted" style="font-size:12px; margin:8px 0 0;">Green = the lowest price for that line. Hover a price with • to see the contractor's note. Optional items are totaled separately, so you can decide which to do.</p>
+</div>
+{% endif %}
+
+<script>
+(function() {
+  var SOW = {{ sow.id }};
+  function post(url, data, json) {
+    var opts = {method: 'POST'};
+    if (json) { opts.headers = {'Content-Type': 'application/json'}; opts.body = JSON.stringify(data); }
+    else { var b = new URLSearchParams(); Object.keys(data || {}).forEach(function(k) { b.append(k, data[k]); }); opts.body = b; }
+    return fetch(url, opts).then(function(r) { if (!r.ok) throw new Error(r.status); return r; })
+      .catch(function(e) { alert('Could not save - check your connection and try again.'); throw e; });
+  }
+  function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+
+  // ----- title and notes -----
+  var title = document.getElementById('sow-title');
+  title.addEventListener('change', function() { if (title.value.trim()) post('/tools/sow/' + SOW + '/update', {title: title.value}); });
+  var notes = document.getElementById('sow-notes'), notesTimer;
+  function saveNotes() {
+    clearTimeout(notesTimer);
+    post('/tools/sow/' + SOW + '/update', {notes: notes.value}).then(function() {
+      var s = document.getElementById('notes-saved'); s.hidden = false; setTimeout(function() { s.hidden = true; }, 1500);
+    });
+  }
+  notes.addEventListener('input', function() { clearTimeout(notesTimer); notesTimer = setTimeout(saveNotes, 800); });
+  notes.addEventListener('blur', function() { if (notesTimer) saveNotes(); });
+
+  // ----- section names -----
+  document.querySelectorAll('.sow-group-name').forEach(function(input) {
+    input.addEventListener('change', function() { if (input.value.trim()) post('/tools/sow/groups/' + input.dataset.id, {name: input.value}); });
+  });
+
+  // ----- counts -----
+  function refreshCounts() {
+    var all = document.querySelectorAll('.sow-line:not([hidden])'), must = 0;
+    all.forEach(function(l) { if (!l.classList.contains('is-optional')) must++; });
+    document.getElementById('sow-count').textContent = '· ' + all.length + ' line' + (all.length === 1 ? '' : 's') + ' (' + must + ' must, ' + (all.length - must) + ' optional)';
+    document.querySelectorAll('.sow-section').forEach(function(s) {
+      var c = s.querySelector('.sow-section-count'); if (!c) return;
+      var n = s.querySelectorAll('.sow-line:not([hidden])').length;
+      c.textContent = n + ' line' + (n === 1 ? '' : 's');
+    });
+  }
+
+  // ----- one line -----
+  function wire(line) {
+    var id = line.dataset.id;
+    var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work');
+    grow(work);
+    work.addEventListener('input', function() { grow(work); });
+    loc.addEventListener('change', function() { post('/tools/sow/lines/' + id, {location: loc.value}); });
+    work.addEventListener('change', function() {
+      if (!work.value.trim()) { work.value = work.defaultValue; grow(work); return; }
+      work.defaultValue = work.value;
+      post('/tools/sow/lines/' + id, {work: work.value});
+    });
+    line.querySelectorAll('.sow-must-toggle button').forEach(function(b) {
+      b.addEventListener('click', function() {
+        post('/tools/sow/lines/' + id, {must: b.dataset.must}).then(function() {
+          line.querySelectorAll('.sow-must-toggle button').forEach(function(x) { x.classList.toggle('on', x === b); });
+          line.classList.toggle('is-optional', b.dataset.must === '0');
+          refreshCounts();
+        });
+      });
+    });
+    line.querySelector('.sow-delete').addEventListener('click', function() {
+      var data = {location: loc.value, work: work.value, must: !line.classList.contains('is-optional'),
+                  group_id: line.closest('.sow-list').dataset.group, inspection_priority: line.dataset.priority,
+                  inspection_page: line.dataset.page};
+      post('/tools/sow/lines/' + id + '/delete').then(function() {
+        line.hidden = true; refreshCounts();
+        undoable('Line deleted', {
+          undo: function() {
+            post('/tools/sow/' + SOW + '/lines/restore', data, true).then(function(r) { return r.json(); }).then(function(res) {
+              line.dataset.id = res.id; id = res.id; line.hidden = false; refreshCounts(); saveOrder();
+            });
+          },
+          commit: function() { line.remove(); }
+        });
+      });
+    });
+    // Drag only from the handle.
+    var handle = line.querySelector('.sow-handle');
+    handle.addEventListener('mousedown', function() { line.draggable = true; });
+    handle.addEventListener('mouseup', function() { line.draggable = false; });
+    line.addEventListener('dragstart', function(e) { dragging = line; line.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); });
+    line.addEventListener('dragend', function() {
+      line.draggable = false; line.classList.remove('dragging');
+      if (dragging) { dragging = null; saveOrder(); }
+    });
+  }
+
+  // ----- drag between lines and sections -----
+  var dragging = null;
+  function lineAfter(list, y) {
+    var rows = list.querySelectorAll('.sow-line:not(.dragging):not([hidden])');
+    for (var i = 0; i < rows.length; i++) {
+      var box = rows[i].getBoundingClientRect();
+      if (y < box.top + box.height / 2) return rows[i];
+    }
+    return null;
+  }
+  document.querySelectorAll('.sow-section').forEach(function(section) {
+    var list = section.querySelector('.sow-list');
+    section.addEventListener('dragover', function(e) {
+      if (!dragging) return;
+      e.preventDefault();
+      var after = lineAfter(list, e.clientY);
+      if (after) list.insertBefore(dragging, after); else list.appendChild(dragging);
+    });
+  });
+  function saveOrder() {
+    var groups = Array.prototype.map.call(document.querySelectorAll('.sow-list'), function(list) {
+      return {id: list.dataset.group || null,
+              lines: Array.prototype.map.call(list.querySelectorAll('.sow-line:not([hidden])'), function(l) { return l.dataset.id; })};
+    });
+    post('/tools/sow/' + SOW + '/order', {groups: groups}, true);
+    refreshCounts();
+  }
+
+  // ----- add a line -----
+  document.querySelectorAll('.sow-add').forEach(function(form) {
+    var work = form.querySelector('textarea');
+    work.addEventListener('input', function() { grow(work); });
+    work.addEventListener('keydown', function(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      if (!work.value.trim()) { work.focus(); return; }
+      var data = {location: form.location.value, work: work.value, must: form.must.value, group_id: form.dataset.group};
+      post('/tools/sow/' + SOW + '/lines/new', data).then(function(r) { return r.text(); }).then(function(html) {
+        var list = form.closest('.sow-section').querySelector('.sow-list');
+        list.insertAdjacentHTML('beforeend', html);
+        wire(list.lastElementChild);
+        work.value = ''; grow(work); work.focus();
+        refreshCounts();
+      });
+    });
+  });
+
+  // ----- copy a contractor link -----
+  document.querySelectorAll('.copy-link').forEach(function(b) {
+    b.addEventListener('click', function() {
+      var done = function() { var t = b.textContent; b.textContent = '✓ Copied'; setTimeout(function() { b.textContent = t; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.url).then(done, function() { prompt('Copy this link:', b.dataset.url); });
+      else prompt('Copy this link:', b.dataset.url);
+    });
+  });
+
+  document.querySelectorAll('.sow-line').forEach(wire);
+  refreshCounts();
+})();
+</script>
+
+{% endblock %}

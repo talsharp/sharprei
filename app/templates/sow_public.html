@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Scope of Work · {{ sow.title }}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ STATIC_VERSION }}">
+  <link rel="stylesheet" href="/static/style.css?v={{ STATIC_VERSION }}">
+</head>
+<body class="public-page sow-public">
+  {% if preview %}<div class="preview-bar">Preview - this is {{ quote.contractor_name }}'s page. Opening it from here isn't counted as them opening it.</div>{% endif %}
+  <main class="sow-public-main">
+    <header class="sow-public-head">
+      <div>
+        <div class="muted" style="font-size:13px;">Scope of work</div>
+        <h1>{{ sow.title }}</h1>
+        <div class="muted" style="font-size:13px;">For {{ quote.contractor_name }}</div>
+      </div>
+      <a class="btn secondary" href="/s/{{ token }}/pdf">Download PDF</a>
+    </header>
+
+    {% if saved %}
+    <div class="sow-flash">✓ Thank you - your quote was sent. You can change it and send it again anytime.</div>
+    {% elif quote.submitted_at %}
+    <div class="sow-flash muted-flash">You sent a quote on {{ quote.submitted_at.strftime('%b %d, %Y') }}. You can change it and send it again.</div>
+    {% endif %}
+
+    {% if sow.notes %}<div class="sow-public-notes">{{ sow.notes }}</div>{% endif %}
+
+    <p class="muted sow-public-help">Type your price for each line (leave blank if you don't do that work). <strong>Must</strong> = will be done. <strong>Optional</strong> = please price it - we'll decide after seeing the quote.</p>
+
+    <form method="post" action="/s/{{ token }}" id="quote-form">
+      {% set ns = namespace(n=0) %}
+      {% for group, lines in sow_sections(sow) %}
+      {% if lines %}
+      {% if group %}<h2 class="sow-public-group">{{ group.name }}</h2>{% endif %}
+      {% for line in lines %}
+      {% set ns.n = ns.n + 1 %}
+      {% set p = prices.get(line.id) %}
+      <div class="sow-public-line">
+        <div class="sow-public-line-top">
+          <span class="sow-public-num">{{ ns.n }}</span>
+          <span class="sow-public-loc">{{ line.location or '' }}</span>
+          <span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Must' if line.must else 'Optional' }}</span>
+        </div>
+        <div class="sow-public-work">{{ line.work }}</div>
+        <div class="sow-public-inputs">
+          <label class="sow-price-field"><span>$</span><input type="text" name="price_{{ line.id }}" inputmode="decimal" placeholder="Price"
+                 value="{{ ('%g'|format(p.price|float)) if p and p.price is not none else '' }}" data-must="{{ '1' if line.must else '0' }}" aria-label="Price for line {{ ns.n }}"></label>
+          <input type="text" name="note_{{ line.id }}" class="sow-line-note" placeholder="Note (optional)" value="{{ p.note if p and p.note else '' }}" maxlength="500">
+        </div>
+      </div>
+      {% endfor %}
+      {% endif %}
+      {% endfor %}
+
+      <label class="sow-public-notes-field">Notes for the owner (optional)
+        <textarea name="contractor_notes" rows="3" placeholder="e.g. Price includes materials. Can start in 2 weeks.">{{ quote.contractor_notes or '' }}</textarea>
+      </label>
+
+      <div class="sow-public-totals">
+        <div><span>Must items</span><strong id="t-must">$0</strong></div>
+        <div><span>Optional items</span><strong id="t-opt">$0</strong></div>
+        <div class="grand"><span>Total</span><strong id="t-all">$0</strong></div>
+      </div>
+      <button type="submit" class="sow-public-submit">{{ 'Send updated quote' if quote.submitted_at else 'Send quote' }}</button>
+    </form>
+  </main>
+<script>
+(function() {
+  function n(v) { v = String(v || '').replace(/[$,\s]/g, ''); var x = parseFloat(v); return isNaN(x) ? 0 : x; }
+  function fmt(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
+  function total() {
+    var must = 0, opt = 0;
+    document.querySelectorAll('input[data-must]').forEach(function(i) { if (i.dataset.must === '1') must += n(i.value); else opt += n(i.value); });
+    document.getElementById('t-must').textContent = fmt(must);
+    document.getElementById('t-opt').textContent = fmt(opt);
+    document.getElementById('t-all').textContent = fmt(must + opt);
+  }
+  document.querySelectorAll('input[data-must]').forEach(function(i) { i.addEventListener('input', total); });
+  total();
+})();
+</script>
+</body>
+</html>

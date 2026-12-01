@@ -14,3 +14,5 @@ python-dotenv==1.2.1
 alembic==1.13.3
 Pillow==11.0.0
 pillow-heif==0.20.0
+pypdf==5.1.0
+fpdf2==2.8.1

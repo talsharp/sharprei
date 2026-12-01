@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Inspection report · {{ sow.title }}{% endblock %}
+{% block content %}
+
+<div class="top-actions">
+  <div>
+    <a class="muted" href="/tools/sow/{{ sow.id }}" style="font-size:13px; display:block;">← Back to {{ sow.title }}</a>
+    <h2 class="page-title">Inspection report</h2>
+    <p class="page-subtitle">{{ filename }}{% if items %} · {{ items|length }} issues found{% endif %}</p>
+  </div>
+</div>
+
+{% if error %}
+<div class="card"><p style="margin:0;" class="profit-down">{{ error }}</p></div>
+{% else %}
+<form method="post" action="/tools/sow/{{ sow.id }}/import/confirm" id="import-form">
+<div class="card">
+  <div class="card-head-row">
+    <h3 style="margin:0;">Check the list <span class="muted" style="font-weight:400; font-size:13px;" id="take-count"></span></h3>
+    <div class="sow-bulk">
+      <button type="button" class="secondary small" data-bulk="all">Tick all</button>
+      <button type="button" class="secondary small" data-bulk="none">Untick all</button>
+      <button type="button" class="secondary small" data-bulk="must">All Must</button>
+      <button type="button" class="secondary small" data-bulk="optional">All Optional</button>
+      <button type="button" class="secondary small" data-bulk="color">Red = Must, blue = Optional</button>
+    </div>
+  </div>
+  <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. You can fix the location and wording now or later. The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
+  <div style="overflow-x:auto;">
+  <table class="sow-import-table">
+    <thead><tr><th></th><th></th><th>Location</th><th>Work to be done</th><th>Must / Optional</th>{% if sow.groups %}<th>Section</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for it in items %}
+      {% set i = loop.index0 %}
+      <tr class="import-row">
+        <td><input type="checkbox" name="take_{{ i }}" value="1" checked aria-label="Add this item"></td>
+        <td><span class="sow-dot {{ it.priority or '' }}" title="{{ 'Top priority (red)' if it.priority == 'red' else 'Lower priority (blue)' if it.priority == 'blue' else '' }}"></span></td>
+        <td><input type="text" name="location_{{ i }}" value="{{ it.location }}" maxlength="120" style="width:170px;"></td>
+        <td><textarea name="work_{{ i }}" rows="2">{{ it.work }}</textarea><span class="muted" style="font-size:11px;">Report page {{ it.page }}</span></td>
+        <td>
+          <select name="must_{{ i }}" class="import-must" data-color="{{ it.priority or '' }}">
+            <option value="1" {{ 'selected' if it.must }}>Must</option>
+            <option value="0" {{ 'selected' if not it.must }}>Optional</option>
+          </select>
+          <input type="hidden" name="priority_{{ i }}" value="{{ it.priority or '' }}">
+          <input type="hidden" name="page_{{ i }}" value="{{ it.page or '' }}">
+        </td>
+        {% if sow.groups %}
+        <td>
+          <select name="group_{{ i }}">
+            {% for g in sow.groups %}<option value="{{ g.id }}" {{ 'selected' if loop.first }}>{{ g.name }}</option>{% endfor %}
+          </select>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div style="display:flex; gap:10px; align-items:center; margin-top:14px;">
+    <button type="submit" id="import-submit">Add to the work list</button>
+    <a class="btn secondary" href="/tools/sow/{{ sow.id }}">Cancel</a>
+  </div>
+</div>
+</form>
+
+<script>
+(function() {
+  var rows = document.querySelectorAll('.import-row');
+  function count() {
+    var n = document.querySelectorAll('.import-row input[type=checkbox]:checked').length;
+    document.getElementById('take-count').textContent = '· ' + n + ' of ' + rows.length + ' ticked';
+    document.getElementById('import-submit').textContent = n ? 'Add ' + n + ' line' + (n === 1 ? '' : 's') + ' to the work list' : 'Nothing ticked';
+    document.getElementById('import-submit').disabled = !n;
+    rows.forEach(function(r) { r.classList.toggle('unticked', !r.querySelector('input[type=checkbox]').checked); });
+  }
+  document.querySelectorAll('.import-row input[type=checkbox]').forEach(function(cb) { cb.addEventListener('change', count); });
+  document.querySelectorAll('[data-bulk]').forEach(function(b) {
+    b.addEventListener('click', function() {
+      var k = b.dataset.bulk;
+      if (k === 'all' || k === 'none') document.querySelectorAll('.import-row input[type=checkbox]').forEach(function(cb) { cb.checked = k === 'all'; });
+      else document.querySelectorAll('.import-must').forEach(function(s) {
+        s.value = k === 'must' ? '1' : k === 'optional' ? '0' : (s.dataset.color === 'blue' ? '0' : '1');
+      });
+      count();
+    });
+  });
+  count();
+})();
+</script>
+{% endif %}
+
+{% endblock %}

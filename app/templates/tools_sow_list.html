@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}SOW{% endblock %}
+{% block content %}
+
+<div class="top-actions">
+  <div>
+    <h2 class="page-title">Scope of Work</h2>
+    <p class="page-subtitle">The work list for a house - send each contractor a private link to price it</p>
+  </div>
+</div>
+
+<div class="card">
+  <h3>New scope of work</h3>
+  <form method="post" action="/tools/sow/new" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <input type="text" name="title" placeholder="House address, e.g. 1607 Aurelius St" required maxlength="255" style="min-width:300px; flex:1;">
+    <button type="submit">Create</button>
+  </form>
+  <p class="muted" style="font-size:12px; margin:8px 0 0;">Starts with two sections, "Main work" and "Additional / small fixes" - you can rename them, add more, or switch to one plain list.</p>
+</div>
+
+<div class="card">
+  <h3>Your scopes of work</h3>
+  {% if sows %}
+  <table>
+    <thead><tr><th>House</th><th>Lines</th><th>Must / Optional</th><th>Contractors</th><th>Created</th></tr></thead>
+    <tbody>
+      {% for s in sows %}
+      {% set must = s.lines|selectattr('must')|list|length %}
+      {% set got = s.quotes|selectattr('submitted_at')|list|length %}
+      <tr>
+        <td><a class="zip-link" href="/tools/sow/{{ s.id }}"><strong>{{ s.title }}</strong></a></td>
+        <td>{{ s.lines|length }}</td>
+        <td>{{ must }} / {{ s.lines|length - must }}</td>
+        <td>{% if s.quotes %}{{ s.quotes|length }} link{{ 's' if s.quotes|length != 1 }} · {{ got }} quote{{ 's' if got != 1 }} in{% else %}<span class="muted">Not sent yet</span>{% endif %}</td>
+        <td class="muted">{{ s.created_at.strftime('%b %d, %Y') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted" style="margin:0;">None yet. Create one above.</p>
+  {% endif %}
+</div>
+
+{% endblock %}

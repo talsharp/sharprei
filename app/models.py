@@ -1071,3 +1071,88 @@ class SmarterContactEvent(Base):
     signature_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)  # None = no secret set yet
     body: Mapped[str] = mapped_column(Text)
     received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+
+# ---------- Tools › SOW (scope of work), 2026-12-01 ----------
+
+class Sow(Base):
+    """A scope of work for one house: lines of work a contractor prices."""
+    __tablename__ = "sows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(255))  # usually the address
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # shown to contractors
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    groups: Mapped[list["SowGroup"]] = relationship(
+        back_populates="sow", cascade="all, delete-orphan", order_by="(SowGroup.position, SowGroup.id)")
+    lines: Mapped[list["SowLine"]] = relationship(
+        back_populates="sow", cascade="all, delete-orphan", order_by="(SowLine.position, SowLine.id)")
+    quotes: Mapped[list["SowQuote"]] = relationship(
+        back_populates="sow", cascade="all, delete-orphan", order_by="SowQuote.id")
+
+
+class SowGroup(Base):
+    """Optional sections ("Main work", "Additional / small fixes"). No groups = one plain list."""
+    __tablename__ = "sow_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sow_id: Mapped[int] = mapped_column(ForeignKey("sows.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    position: Mapped[int] = mapped_column(default=0)
+
+    sow: Mapped[Sow] = relationship(back_populates="groups")
+
+
+class SowLine(Base):
+    __tablename__ = "sow_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sow_id: Mapped[int] = mapped_column(ForeignKey("sows.id", ondelete="CASCADE"), index=True)
+    group_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sow_groups.id", ondelete="SET NULL"), nullable=True)
+    position: Mapped[int] = mapped_column(default=0)
+    location: Mapped[str] = mapped_column(String(120), default="")
+    work: Mapped[str] = mapped_column(Text, default="")
+    must: Mapped[bool] = mapped_column(Boolean, default=True)  # False = Optional
+    # Imported from the inspection report: "red" (top priority) / "blue" (lower) and its page.
+    inspection_priority: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    inspection_page: Mapped[Optional[int]] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    sow: Mapped[Sow] = relationship(back_populates="lines")
+
+
+class SowQuote(Base):
+    """One contractor's private link (/s/<token>) and the prices they typed."""
+    __tablename__ = "sow_quotes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sow_id: Mapped[int] = mapped_column(ForeignKey("sows.id", ondelete="CASCADE"), index=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    contractor_name: Mapped[str] = mapped_column(String(120))
+    provider_id: Mapped[Optional[int]] = mapped_column(ForeignKey("service_providers.id", ondelete="SET NULL"), nullable=True)
+    contractor_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    opened_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    sow: Mapped[Sow] = relationship(back_populates="quotes")
+    provider: Mapped[Optional["ServiceProvider"]] = relationship()
+    prices: Mapped[list["SowQuotePrice"]] = relationship(back_populates="quote", cascade="all, delete-orphan")
+
+    def price_map(self) -> dict:
+        return {p.line_id: p for p in self.prices}
+
+
+class SowQuotePrice(Base):
+    __tablename__ = "sow_quote_prices"
+    __table_args__ = (UniqueConstraint("quote_id", "line_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("sow_quotes.id", ondelete="CASCADE"), index=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("sow_lines.id", ondelete="CASCADE"), index=True)
+    price: Mapped[Optional[float]] = mapped_column(Numeric(12, 2), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    quote: Mapped[SowQuote] = relationship(back_populates="prices")
