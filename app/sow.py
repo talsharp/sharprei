@@ -1,8 +1,9 @@
 """
 Tools › SOW (scope of work), Tal 2026-12-01.
 
-A SOW is a list of work for one house: each line has a free-text location, the
-work, and Must / Optional. Lines can sit in one plain list or in groups ("Main
+A SOW is a list of work for one house: each line has a free-text location, a
+category (trade), the work, and "Need to fix" / "Need to check" (stored as
+must=True/False - "need to check" lines are priced and decided after the quote). Lines can sit in one plain list or in groups ("Main
 work", "Additional / small fixes" - names and number are up to Tal). Each
 contractor gets a private link (/s/<token>) to price every line and download a
 PDF; Tal compares the quotes side by side.
@@ -10,8 +11,8 @@ PDF; Tal compares the quotes side by side.
 Inspection reports are read without AI (Tal's choice): the "Report Summary"
 of a HomeGauge-style report lists each area, then "Page N Item: K <item>" and
 one bullet per issue. The inspector colors issues red (top priority) or blue
-(lower priority); red comes in as Must, blue as Optional, and Tal changes what
-he wants before adding.
+(lower priority); red comes in as "Need to fix", blue as "Need to check", and a
+category is guessed from keywords (no AI); Tal changes what he wants before adding.
 
 Photos (Tal, 2026-12-01): in the detailed part each item starts with a heading
 "K. <item>" and its photos are drawn below it, running onto the next pages
@@ -73,6 +74,37 @@ class ReportItem:
     @property
     def must(self) -> bool:
         return self.priority != "blue"
+
+    @property
+    def category(self) -> str:
+        return guess_category(f"{self.item} {self.text}", self.location)
+
+
+# Keyword rules for the category of an imported issue, checked in this order
+# (first match wins). Tal changes any guess on the review page or later.
+CATEGORY_RULES = [
+    ("Electrical", r"electric|outlet|junction box|wiring|\bwire|breaker|panel|service entrance|\blight|switch|"
+                   r"ground-fault|gfci|polarity|knob and tube|grounding|conductor|meter"),
+    ("Plumbing", r"plumb|drain|\btrap|pipe|valve|water heater|faucet|toilet|sewer|water supply|combustion chamber"),
+    ("HVAC", r"hvac|furnace|register|condens|refrigerant|\bduct|air condition|heat source"),
+    ("Exterior", r"siding|wall covering|grading"),  # before Roof: siding can be "composite shingles"
+    ("Roof & Gutters", r"\broof|shingle|gutter|downspout|flashing"),
+    ("Masonry & Foundation", r"chimney|foundation|mortar|\bbrick|parging|masonry|weather cap|sandstone"),
+    ("Windows & Doors", r"window|glazed|\bglass|\bdoor"),
+    ("Carpentry & Deck", r"\bdeck|handrail|railing|stair|column"),
+    ("Paint", r"\bpaint|peeling"),
+    ("Exterior", r"siding|wall covering|grading|\btrim|fascia|facia|soffit|porch|exterior|walkway|driveway"),
+    ("Kitchen & Bath", r"counter ?top|cabinet|dishwasher|grout|\btile|\bbath|\bsink|shower|\btub"),
+    ("Flooring", r"\bfloor"),
+]
+
+
+def guess_category(text: str, area: str = "") -> str:
+    s = f"{text} {area}".lower()
+    for name, pattern in CATEGORY_RULES:
+        if re.search(pattern, s):
+            return name
+    return "General"
 
 
 def _page_lines(page) -> List[tuple]:
@@ -264,8 +296,8 @@ def build_pdf(sow, quote=None) -> bytes:
         pdf.multi_cell(0, 5, _latin(sow.notes), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
-    widths = (8, 38, 96, 20, 24)  # #, location, work, must/optional, price
-    heads = ("#", "Location", "Work to be done", "Must/Opt.", "Price")
+    widths = (8, 40, 92, 24, 22)  # #, location + category, work, fix/check, price
+    heads = ("#", "Location", "Work to be done", "Need to", "Price")
 
     def header_row():
         pdf.set_font("Helvetica", "B", 9)
@@ -289,7 +321,8 @@ def build_pdf(sow, quote=None) -> bytes:
             p = prices.get(line.id)
             price = _money(float(p.price)) if p is not None and p.price is not None else ""
             work = line.work + (f"\nContractor note: {p.note}" if p is not None and p.note else "")
-            cells = (str(n), line.location, work, "Must" if line.must else "Optional", price)
+            where = line.location + (f"\n({line.category})" if line.category else "")
+            cells = (str(n), where, work, "Fix" if line.must else "Check", price)
             row_h = max(pdf.multi_cell(w, 5, _latin(c), dry_run=True, output="HEIGHT") for w, c in zip(widths, cells))
             if pdf.get_y() + row_h > pdf.h - 15:
                 pdf.add_page()
@@ -309,7 +342,7 @@ def build_pdf(sow, quote=None) -> bytes:
         t = quote_totals(sow, quote)
         pdf.ln(4)
         pdf.set_font("Helvetica", "B", 10)
-        for label, v in (("Must items", t["must"]), ("Optional items", t["optional"]), ("Total", t["total"])):
+        for label, v in (("Need to fix", t["must"]), ("Need to check", t["optional"]), ("Total", t["total"])):
             pdf.cell(sum(widths) - 30, 6, label, align="R")
             pdf.cell(30, 6, _money(v), align="R", new_x="LMARGIN", new_y="NEXT")
         if quote.contractor_notes:

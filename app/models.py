@@ -1113,8 +1113,11 @@ class SowLine(Base):
     group_id: Mapped[Optional[int]] = mapped_column(ForeignKey("sow_groups.id", ondelete="SET NULL"), nullable=True)
     position: Mapped[int] = mapped_column(default=0)
     location: Mapped[str] = mapped_column(String(120), default="")
+    # The trade (Electrical, Plumbing, Roof & Gutters...) - see SowCategory.
+    category: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     work: Mapped[str] = mapped_column(Text, default="")
-    must: Mapped[bool] = mapped_column(Boolean, default=True)  # False = Optional
+    # True = "Need to fix", False = "Need to check" (priced, decided after the quote).
+    must: Mapped[bool] = mapped_column(Boolean, default=True)
     # Imported from the inspection report: "red" (top priority) / "blue" (lower) and its page.
     inspection_priority: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     inspection_page: Mapped[Optional[int]] = mapped_column(nullable=True)
@@ -1123,6 +1126,16 @@ class SowLine(Base):
     sow: Mapped[Sow] = relationship(back_populates="lines")
     photos: Mapped[list["SowPhoto"]] = relationship(
         back_populates="line", order_by="(SowPhoto.position, SowPhoto.id)")
+
+
+class SowCategory(Base):
+    """The list of categories offered on SOW lines (Tal can add his own; typing a
+    new one on a line adds it too)."""
+    __tablename__ = "sow_categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    position: Mapped[int] = mapped_column(default=0)
 
 
 class SowPhoto(Base):

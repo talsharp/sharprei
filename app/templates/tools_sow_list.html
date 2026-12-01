@@ -22,7 +22,7 @@
   <h3>Your scopes of work</h3>
   {% if sows %}
   <table>
-    <thead><tr><th>House</th><th>Lines</th><th>Must / Optional</th><th>Contractors</th><th>Created</th></tr></thead>
+    <thead><tr><th>House</th><th>Lines</th><th>Need to fix / check</th><th>Contractors</th><th>Created</th></tr></thead>
     <tbody>
       {% for s in sows %}
       {% set must = s.lines|selectattr('must')|list|length %}

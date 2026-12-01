@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import ServiceProvider, Sow, SowGroup, SowLine, SowPhoto, SowQuote, SowQuotePrice
+from app.models import ServiceProvider, Sow, SowCategory, SowGroup, SowLine, SowPhoto, SowQuote, SowQuotePrice
 from app.sow import (
     adopt_staged_photo, build_pdf, clean_old_imports, extract_item_photos, import_folder, new_token, ordered_lines,
     parse_inspection_report, photo_path, quote_totals, save_photo, sections, sow_folder, stage_report_photos,
@@ -66,12 +66,43 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     def _next_position(db: Session, sow_id: int) -> int:
         return (db.query(func.max(SowLine.position)).filter(SowLine.sow_id == sow_id).scalar() or 0) + 1
 
+    def _categories(db: Session) -> List[SowCategory]:
+        return db.query(SowCategory).order_by(SowCategory.position, SowCategory.id).all()
+
+    def _category(db: Session, value) -> Optional[str]:
+        """Cleans a typed category; a new name joins the list (matching existing names ignoring case)."""
+        name = " ".join(str(value or "").split())[:60]
+        if not name:
+            return None
+        existing = db.query(SowCategory).filter(func.lower(SowCategory.name) == name.lower()).first()
+        if existing:
+            return existing.name
+        last = db.query(func.max(SowCategory.position)).scalar()
+        db.add(SowCategory(name=name, position=(last or 0) + 1))
+        db.flush()
+        return name
+
+    def _by_category(sow: Sow, categories: List[SowCategory]) -> list:
+        """[(category name or None, [lines])] in the list's order; categories nobody uses are left out."""
+        order = {c.name: i for i, c in enumerate(categories)}
+        blocks = {}
+        for line in ordered_lines(sow):
+            blocks.setdefault(line.category or None, []).append(line)
+        names = sorted((n for n in blocks if n), key=lambda n: (order.get(n, len(order)), n.lower()))
+        return [(n, blocks[n]) for n in names] + ([(None, blocks[None])] if None in blocks else [])
+
     def _detail_context(request: Request, db: Session, sow: Sow) -> dict:
         providers = db.query(ServiceProvider).order_by(ServiceProvider.name).all()
         locations = sorted({l.location for s in db.query(Sow).all() for l in s.lines if l.location}, key=str.lower)
+        categories = _categories(db)
+        view = request.query_params.get("view")
+        view = view if view in ("section", "category") else request.cookies.get("sow_view", "section")
         return {
             "request": request, "active": "sow", "sow": sow, "providers": providers, "locations": locations,
             "share_base": _share_base(request), "submitted": [q for q in sow.quotes if q.submitted_at],
+            "categories": categories, "view": view if view in ("section", "category") else "section",
+            "by_category": _by_category(sow, categories),
+            "used_categories": {l.category for s in db.query(Sow).all() for l in s.lines if l.category},
         }
 
     def _delete_photo(db: Session, photo: SowPhoto) -> None:
@@ -159,7 +190,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
 
     @router.post("/tools/sow/{sow_id}/lines/new")
     def line_new(request: Request, sow_id: int, location: str = Form(""), work: str = Form(""),
-                 must: str = Form("1"), group_id: str = Form(""), db: Session = Depends(get_db)):
+                 must: str = Form("1"), group_id: str = Form(""), category: str = Form(""), db: Session = Depends(get_db)):
         sow = db.get(Sow, sow_id)
         if not sow or not work.strip():
             return Response(status_code=204)
@@ -167,7 +198,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if gid not in {g.id for g in sow.groups}:
             gid = sow.groups[0].id if sow.groups else None
         line = SowLine(sow_id=sow.id, group_id=gid, position=_next_position(db, sow.id),
-                       location=location.strip()[:120], work=work.strip(), must=must == "1")
+                       location=location.strip()[:120], work=work.strip(), must=must == "1",
+                       category=_category(db, category))
         db.add(line)
         db.commit()
         db.refresh(line)
@@ -181,6 +213,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         form = await request.form()
         if "location" in form:
             line.location = form["location"].strip()[:120]
+        if "category" in form:
+            line.category = _category(db, form["category"])
         if "work" in form and form["work"].strip():
             line.work = form["work"].strip()
         if "must" in form:
@@ -213,6 +247,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         line = SowLine(sow_id=sow.id, group_id=gid if gid in {g.id for g in sow.groups} else (sow.groups[0].id if sow.groups else None),
                        position=_int(data.get("position")) or _next_position(db, sow.id),
                        location=str(data.get("location", ""))[:120], work=str(data.get("work", "")) or "-",
+                       category=_category(db, data.get("category")),
                        must=bool(data.get("must")), inspection_priority=data.get("inspection_priority") or None,
                        inspection_page=_int(data.get("inspection_page")))
         db.add(line)
@@ -378,7 +413,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             photos_for.append(staged.get(it.key, []) if it.key not in seen else [])
             seen.add(it.key)
         return templates.TemplateResponse("tools_sow_import.html", {
-            "request": request, "active": "sow", "sow": sow, "items": items, "error": error,
+            "request": request, "active": "sow", "sow": sow, "items": items, "error": error, "categories": _categories(db),
             "filename": report.filename or "inspection report", "token": token, "photos_for": photos_for,
             "photo_total": sum(len(v) for v in photos_for),
         })
@@ -406,7 +441,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
                 sow_id=sow.id, group_id=gid if gid in valid_groups else (sow.groups[0].id if sow.groups else None),
                 position=pos, location=(form.get(f"location_{i}") or "").strip()[:120], work=work,
                 must=form.get(f"must_{i}") == "1", inspection_priority=(form.get(f"priority_{i}") or None),
-                inspection_page=_int(form.get(f"page_{i}")),
+                inspection_page=_int(form.get(f"page_{i}")), category=_category(db, form.get(f"category_{i}")),
             )
             db.add(line)
             db.flush()
@@ -423,6 +458,23 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if token:
             shutil.rmtree(import_folder(sow.id, token), ignore_errors=True)
         return RedirectResponse(f"/tools/sow/{sow.id}?imported={added}#lines", status_code=303)
+
+    # ---------- categories ----------
+
+    @router.post("/tools/sow/categories/new")
+    def category_new(name: str = Form(""), back: str = Form(""), db: Session = Depends(get_db)):
+        _category(db, name)
+        db.commit()
+        return RedirectResponse(back if back.startswith("/tools/sow") else "/tools/sow", status_code=303)
+
+    @router.post("/tools/sow/categories/{category_id}/delete")
+    def category_delete(category_id: int, back: str = Form(""), db: Session = Depends(get_db)):
+        """Takes it off the list only; lines that use it keep their category."""
+        cat = db.get(SowCategory, category_id)
+        if cat:
+            db.delete(cat)
+            db.commit()
+        return RedirectResponse(back if back.startswith("/tools/sow") else "/tools/sow", status_code=303)
 
     # ---------- contractor links ----------
 

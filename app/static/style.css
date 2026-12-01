@@ -1186,3 +1186,25 @@ button.nav-group.nav-toggle:hover { background: var(--panel-soft); }
 .sow-public-thumbs { margin: -2px 0 10px; }
 .sow-public-thumbs img { width: 76px; height: 76px; }
 @media (hover: none) { .sow-photo-del { display: block; } }
+
+/* SOW categories */
+.sow-columns, .sow-line, .sow-add { grid-template-columns: 22px minmax(110px, 170px) minmax(110px, 150px) 1fr 196px 30px; }
+#lines .view-toggle a { padding: 5px 14px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; background: var(--panel); }
+#lines .view-toggle a + a { border-left: 1px solid var(--border-strong); }
+#lines .view-toggle a.active { background: var(--navy); color: #fff; }
+.view-category .sow-handle { visibility: hidden; }
+.sow-cat-head strong { font-size: 15px; color: var(--navy); }
+.sow-cat-head { padding: 4px 6px; border-bottom: 2px solid var(--border); }
+.sow-public-cat { display: inline-block; font-size: 11px; font-weight: 600; color: var(--accent); background: #E6F0FB; border-radius: 999px; padding: 1px 8px; margin-left: 4px; vertical-align: middle; }
+.sow-cat-manage { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; }
+.sow-cat-manage summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.sow-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.sow-cat-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--panel-soft); border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; margin: 0; }
+.sow-cat-chip button { background: none; border: none; box-shadow: none; color: var(--muted); padding: 0 5px; font-size: 14px; line-height: 1; }
+.sow-cat-chip button:hover { color: var(--red); }
+.sow-cat-add { display: inline-flex; gap: 6px; margin: 0; }
+.sow-cat-add input { width: 150px; padding: 4px 8px; font-size: 12px; }
+@media (max-width: 760px) {
+  .sow-line, .sow-add { grid-template-columns: 22px 1fr 30px; }
+  .sow-line .sow-category, .sow-add input[name=category] { grid-column: 2 / 4; }
+}

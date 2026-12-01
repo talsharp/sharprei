@@ -13,6 +13,7 @@
 {% if error %}
 <div class="card"><p style="margin:0;" class="profit-down">{{ error }}</p></div>
 {% else %}
+<datalist id="sow-categories">{% for c in categories %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
 <form method="post" action="/tools/sow/{{ sow.id }}/import/confirm" id="import-form">
 <input type="hidden" name="import_token" value="{{ token }}">
 <div class="card">
@@ -21,15 +22,15 @@
     <div class="sow-bulk">
       <button type="button" class="secondary small" data-bulk="all">Tick all</button>
       <button type="button" class="secondary small" data-bulk="none">Untick all</button>
-      <button type="button" class="secondary small" data-bulk="must">All Must</button>
-      <button type="button" class="secondary small" data-bulk="optional">All Optional</button>
-      <button type="button" class="secondary small" data-bulk="color">Red = Must, blue = Optional</button>
+      <button type="button" class="secondary small" data-bulk="must">All "need to fix"</button>
+      <button type="button" class="secondary small" data-bulk="optional">All "need to check"</button>
+      <button type="button" class="secondary small" data-bulk="color">Red = fix, blue = check</button>
     </div>
   </div>
-  <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. You can fix the location and wording now or later. An item's photos go onto its first ticked line (when one item has several issues, the photos show once). The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
+  <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. The category is a guess from the wording - fix it, the location and the wording now or later. An item's photos go onto its first ticked line (when one item has several issues, the photos show once). The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
   <div style="overflow-x:auto;">
   <table class="sow-import-table">
-    <thead><tr><th></th><th></th><th>Location</th><th>Work to be done</th><th>Must / Optional</th>{% if sow.groups %}<th>Section</th>{% endif %}</tr></thead>
+    <thead><tr><th></th><th></th><th>Location</th><th>Category</th><th>Work to be done</th><th>Need to</th>{% if sow.groups %}<th>Section</th>{% endif %}</tr></thead>
     <tbody>
       {% for it in items %}
       {% set i = loop.index0 %}
@@ -37,6 +38,7 @@
         <td><input type="checkbox" name="take_{{ i }}" value="1" checked aria-label="Add this item"></td>
         <td><span class="sow-dot {{ it.priority or '' }}" title="{{ 'Top priority (red)' if it.priority == 'red' else 'Lower priority (blue)' if it.priority == 'blue' else '' }}"></span></td>
         <td><input type="text" name="location_{{ i }}" value="{{ it.location }}" maxlength="120" style="width:170px;"></td>
+        <td><input type="text" name="category_{{ i }}" value="{{ it.category }}" maxlength="60" list="sow-categories" style="width:150px;"></td>
         <td>
           <textarea name="work_{{ i }}" rows="2">{{ it.work }}</textarea>
           <span class="muted" style="font-size:11px;">Report page {{ it.page }}</span>
@@ -50,8 +52,8 @@
         </td>
         <td>
           <select name="must_{{ i }}" class="import-must" data-color="{{ it.priority or '' }}">
-            <option value="1" {{ 'selected' if it.must }}>Must</option>
-            <option value="0" {{ 'selected' if not it.must }}>Optional</option>
+            <option value="1" {{ 'selected' if it.must }}>Need to fix</option>
+            <option value="0" {{ 'selected' if not it.must }}>Need to check</option>
           </select>
           <input type="hidden" name="priority_{{ i }}" value="{{ it.priority or '' }}">
           <input type="hidden" name="page_{{ i }}" value="{{ it.page or '' }}">

@@ -31,15 +31,21 @@
       <input type="file" name="report" accept="application/pdf,.pdf" required>
       <button type="submit">Read report</button>
     </form>
-    <p class="muted" style="font-size:12px; margin:6px 0 0;">Every issue in the report's summary is listed for you to check - untick what you don't want before adding. Red (top priority) items come in as Must, blue as Optional.</p>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;">Every issue in the report's summary is listed for you to check - untick what you don't want before adding. Red (top priority) items come in as "Need to fix", blue as "Need to check", each with a category guessed from its wording.</p>
   </div>
 </div>
 
 <datalist id="sow-locations">{% for l in locations %}<option value="{{ l }}"></option>{% endfor %}</datalist>
+<datalist id="sow-categories">{% for c in categories %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
 
-<div class="card" id="lines">
+<div class="card view-{{ view }}" id="lines">
   <div class="card-head-row">
     <h3>Work list <span class="muted" style="font-weight:400; font-size:13px;" id="sow-count"></span></h3>
+    <div class="view-toggle" role="tablist" aria-label="Group the list by">
+      <a role="tab" class="{{ 'active' if view == 'section' }}" href="?view=section#lines" data-view="section">By section</a>
+      <a role="tab" class="{{ 'active' if view == 'category' }}" href="?view=category#lines" data-view="category">By category</a>
+    </div>
+    {% if view == 'section' %}
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <form method="post" action="/tools/sow/{{ sow.id }}/groups/new" style="display:flex; gap:6px;">
         <input type="text" name="name" placeholder="New section name" maxlength="120" style="width:180px;">
@@ -51,9 +57,27 @@
       </form>
       {% endif %}
     </div>
+    {% endif %}
   </div>
-  <div class="sow-columns"><span></span><span>Location</span><span>Work to be done</span><span>Must / Optional</span><span></span></div>
+  <div class="sow-columns"><span></span><span>Location</span><span>Category</span><span>Work to be done</span><span>Need to fix / check</span><span></span></div>
 
+  {% if view == 'category' %}
+  {% for cat, lines in by_category %}
+  {% set fix = lines|selectattr('must')|list|length %}
+  <section class="sow-section">
+    <div class="sow-section-head sow-cat-head">
+      <strong>{{ cat or 'No category yet' }}</strong>
+      <span class="muted sow-section-count">{{ lines|length }} line{{ 's' if lines|length != 1 }} · {{ fix }} need to fix · {{ lines|length - fix }} need to check</span>
+    </div>
+    <div class="sow-list">
+      {% for line in lines %}{% include "_sow_line.html" %}{% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <p class="muted">No lines yet.</p>
+  {% endfor %}
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Grouped by category, with each line's location. Edit anything here; a line whose category you change moves to its new group. Add new lines and change the order in "By section".</p>
+  {% else %}
   {% for group, lines in sow_sections(sow) %}
   <section class="sow-section" data-group="{{ group.id if group else '' }}">
     {% if group %}
@@ -71,13 +95,34 @@
     <form class="sow-add" data-group="{{ group.id if group else '' }}" autocomplete="off">
       <span></span>
       <input type="text" name="location" placeholder="Location" maxlength="120" list="sow-locations">
+      <input type="text" name="category" placeholder="Category" maxlength="60" list="sow-categories">
       <textarea name="work" rows="1" placeholder="+ Add work - e.g. Replace kitchen faucet"></textarea>
-      <select name="must" aria-label="Must or optional"><option value="1">Must</option><option value="0">Optional</option></select>
+      <select name="must" aria-label="Need to fix or need to check"><option value="1">Need to fix</option><option value="0">Need to check</option></select>
       <button type="submit" class="small">Add</button>
     </form>
   </section>
   {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to reorder it or move it to another section. Location is free text.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to reorder it or move it to another section. Location is free text; pick a category or type a new one.</p>
+  {% endif %}
+
+  <details class="sow-cat-manage">
+    <summary>Categories ({{ categories|length }})</summary>
+    <div class="sow-cat-chips">
+      {% for c in categories %}
+      <form method="post" action="/tools/sow/categories/{{ c.id }}/delete" class="sow-cat-chip">
+        <input type="hidden" name="back" value="/tools/sow/{{ sow.id }}?view={{ view }}#lines">
+        <span>{{ c.name }}</span>
+        <button type="submit" title="Take off the list{{ ' (lines that use it keep it)' if c.name in used_categories }}" aria-label="Remove {{ c.name }}">×</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="/tools/sow/categories/new" class="sow-cat-add">
+        <input type="hidden" name="back" value="/tools/sow/{{ sow.id }}?view={{ view }}#lines">
+        <input type="text" name="name" placeholder="New category" maxlength="60" required>
+        <button type="submit" class="secondary small">Add</button>
+      </form>
+    </div>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;">The list offered on every line, in all your SOWs. Typing a new category on a line adds it here too. Removing one only takes it off the list.</p>
+  </details>
 </div>
 
 <div class="card" id="quotes">
@@ -140,9 +185,9 @@
       {% set low = row_prices|min if row_prices|length > 1 else none %}
       <tr>
         <td class="muted">{{ ns.n }}</td>
-        <td>{{ line.location }}</td>
+        <td>{{ line.location }}{% if line.category %}<div class="muted" style="font-size:11px;">{{ line.category }}</div>{% endif %}</td>
         <td class="sow-compare-work">{{ line.work }}</td>
-        <td><span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Must' if line.must else 'Optional' }}</span></td>
+        <td><span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Need to fix' if line.must else 'Need to check' }}</span></td>
         {% for q in submitted %}
         {% set p = q.price_map().get(line.id) %}
         <td class="num {{ 'sow-low' if p and p.price is not none and low is not none and p.price|float == low }}" {% if p and p.note %}title="{{ p.note }}"{% endif %}>
@@ -154,7 +199,7 @@
       {% endfor %}
     </tbody>
     <tfoot>
-      {% for key, label in [('must', 'Must items'), ('optional', 'Optional items'), ('total', 'Total')] %}
+      {% for key, label in [('must', 'Need to fix'), ('optional', 'Need to check'), ('total', 'Total')] %}
       <tr class="{{ 'sow-total' if key == 'total' }}"><td colspan="4" style="text-align:right;">{{ label }}</td>
         {% for q in submitted %}{% set t = sow_totals(sow, q) %}<td class="num">${{ "{:,.0f}".format(t[key]) }}</td>{% endfor %}</tr>
       {% endfor %}
@@ -162,13 +207,16 @@
     </tfoot>
   </table>
   </div>
-  <p class="muted" style="font-size:12px; margin:8px 0 0;">Green = the lowest price for that line. Hover a price with • to see the contractor's note. Optional items are totaled separately, so you can decide which to do.</p>
+  <p class="muted" style="font-size:12px; margin:8px 0 0;">Green = the lowest price for that line. Hover a price with • to see the contractor's note. "Need to check" items are totaled separately, so you can decide which to do.</p>
 </div>
 {% endif %}
 
 <script>
 (function() {
-  var SOW = {{ sow.id }};
+  var SOW = {{ sow.id }}, VIEW = '{{ view }}';
+  document.querySelectorAll('#lines .view-toggle a').forEach(function(a) {
+    a.addEventListener('click', function() { document.cookie = 'sow_view=' + a.dataset.view + '; path=/tools/sow; max-age=31536000'; });
+  });
   function post(url, data, json) {
     var opts = {method: 'POST'};
     if (json) { opts.headers = {'Content-Type': 'application/json'}; opts.body = JSON.stringify(data); }
@@ -200,9 +248,9 @@
   function refreshCounts() {
     var all = document.querySelectorAll('.sow-line:not([hidden])'), must = 0;
     all.forEach(function(l) { if (!l.classList.contains('is-optional')) must++; });
-    document.getElementById('sow-count').textContent = '· ' + all.length + ' line' + (all.length === 1 ? '' : 's') + ' (' + must + ' must, ' + (all.length - must) + ' optional)';
+    document.getElementById('sow-count').textContent = '· ' + all.length + ' line' + (all.length === 1 ? '' : 's') + ' (' + must + ' need to fix, ' + (all.length - must) + ' need to check)';
     document.querySelectorAll('.sow-section').forEach(function(s) {
-      var c = s.querySelector('.sow-section-count'); if (!c) return;
+      var c = s.querySelector('.sow-section-count'); if (!c || s.querySelector('.sow-cat-head')) return;
       var n = s.querySelectorAll('.sow-line:not([hidden])').length;
       c.textContent = n + ' line' + (n === 1 ? '' : 's');
     });
@@ -211,8 +259,13 @@
   // ----- one line -----
   function wire(line) {
     var id = line.dataset.id;
-    var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work');
+    var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work'), cat = line.querySelector('.sow-category');
     grow(work);
+    cat.addEventListener('change', function() {
+      post('/tools/sow/lines/' + id, {category: cat.value}).then(function() {
+        if (VIEW === 'category') location.reload();
+      });
+    });
     work.addEventListener('input', function() { grow(work); });
     loc.addEventListener('change', function() { post('/tools/sow/lines/' + id, {location: loc.value}); });
     work.addEventListener('change', function() {
@@ -230,8 +283,8 @@
       });
     });
     line.querySelector('.sow-delete').addEventListener('click', function() {
-      var data = {location: loc.value, work: work.value, must: !line.classList.contains('is-optional'),
-                  group_id: line.closest('.sow-list').dataset.group, inspection_priority: line.dataset.priority,
+      var data = {location: loc.value, work: work.value, category: cat.value, must: !line.classList.contains('is-optional'),
+                  group_id: line.closest('.sow-list').dataset.group || line.dataset.group, inspection_priority: line.dataset.priority,
                   inspection_page: line.dataset.page};
       post('/tools/sow/lines/' + id + '/delete').then(function(r) { return r.json(); }).then(function(res) {
         data.photo_ids = res.photo_ids || [];
@@ -306,6 +359,7 @@
     });
   });
   function saveOrder() {
+    if (VIEW === 'category') { refreshCounts(); return; }  // the order is set in "By section"
     var groups = Array.prototype.map.call(document.querySelectorAll('.sow-list'), function(list) {
       return {id: list.dataset.group || null,
               lines: Array.prototype.map.call(list.querySelectorAll('.sow-line:not([hidden])'), function(l) { return l.dataset.id; })};
@@ -322,7 +376,7 @@
     form.addEventListener('submit', function(e) {
       e.preventDefault();
       if (!work.value.trim()) { work.focus(); return; }
-      var data = {location: form.location.value, work: work.value, must: form.must.value, group_id: form.dataset.group};
+      var data = {location: form.location.value, category: form.category.value, work: work.value, must: form.must.value, group_id: form.dataset.group};
       post('/tools/sow/' + SOW + '/lines/new', data).then(function(r) { return r.text(); }).then(function(html) {
         var list = form.closest('.sow-section').querySelector('.sow-list');
         list.insertAdjacentHTML('beforeend', html);

@@ -28,7 +28,7 @@
 
     {% if sow.notes %}<div class="sow-public-notes">{{ sow.notes }}</div>{% endif %}
 
-    <p class="muted sow-public-help">Type your price for each line (leave blank if you don't do that work). <strong>Must</strong> = will be done. <strong>Optional</strong> = please price it - we'll decide after seeing the quote.</p>
+    <p class="muted sow-public-help">Type your price for each line (leave blank if you don't do that work). <strong>Need to fix</strong> = will be done. <strong>Need to check</strong> = please price it - we'll decide after seeing the quote.</p>
 
     <form method="post" action="/s/{{ token }}" id="quote-form">
       {% set ns = namespace(n=0) %}
@@ -41,8 +41,8 @@
       <div class="sow-public-line">
         <div class="sow-public-line-top">
           <span class="sow-public-num">{{ ns.n }}</span>
-          <span class="sow-public-loc">{{ line.location or '' }}</span>
-          <span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Must' if line.must else 'Optional' }}</span>
+          <span class="sow-public-loc">{{ line.location or '' }}{% if line.category %} <span class="sow-public-cat">{{ line.category }}</span>{% endif %}</span>
+          <span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Need to fix' if line.must else 'Need to check' }}</span>
         </div>
         <div class="sow-public-work">{{ line.work }}</div>
         {% if line.photos %}<div class="sow-thumbs sow-public-thumbs">{% for ph in line.photos %}<a href="/s/{{ token }}/p/{{ ph.id }}" target="_blank"><img src="/s/{{ token }}/p/{{ ph.id }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>{% endif %}
@@ -61,8 +61,8 @@
       </label>
 
       <div class="sow-public-totals">
-        <div><span>Must items</span><strong id="t-must">$0</strong></div>
-        <div><span>Optional items</span><strong id="t-opt">$0</strong></div>
+        <div><span>Need to fix</span><strong id="t-must">$0</strong></div>
+        <div><span>Need to check</span><strong id="t-opt">$0</strong></div>
         <div class="grand"><span>Total</span><strong id="t-all">$0</strong></div>
       </div>
       <button type="submit" class="sow-public-submit">{{ 'Send updated quote' if quote.submitted_at else 'Send quote' }}</button>
