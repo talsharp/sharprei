@@ -14,8 +14,9 @@ from app.database import SessionLocal
 from app.models import User
 
 # "/c/" = read-only comp analyses and "/d/" = deal landing pages, shared by
-# link (unguessable tokens).
-PUBLIC_PATHS = ("/login", "/auth/", "/static/", "/health", "/favicon.ico", "/c/", "/d/")
+# link (unguessable tokens). "/hooks/" = events from outside services (Smarter
+# Contact), checked by their own signature instead of a login.
+PUBLIC_PATHS = ("/login", "/auth/", "/static/", "/health", "/favicon.ico", "/c/", "/d/", "/hooks/")
 # The only paths the public address (deals.sharprei.com) answers.
 PUBLIC_HOST_PATHS = ("/c/", "/d/", "/static/", "/favicon.ico", "/health")
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

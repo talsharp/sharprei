@@ -1054,3 +1054,20 @@ class ProviderJob(Base):
     amount: Mapped[Optional[float]] = mapped_column(Numeric(12, 2), nullable=True)  # what they charged
     rating: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # good / bad
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class SmarterContactEvent(Base):
+    """Raw events Smarter Contact sends to /hooks/smarter-contact (2026-12-01).
+    Stage 1 ("watching"): every seller message is kept so Tal's real replies can
+    be learned from. Nothing is ever sent back from here."""
+    __tablename__ = "smarter_contact_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # The event's own id - Smarter Contact may deliver the same event more than once.
+    event_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, unique=True)
+    event_type: Mapped[str] = mapped_column(String(60), default="")
+    contact_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False)
+    signature_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)  # None = no secret set yet
+    body: Mapped[str] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
