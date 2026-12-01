@@ -19,9 +19,12 @@ PUBLIC_HOST = urlparse(PUBLIC_URL).netloc if PUBLIC_URL else ""
 # Property data lookups for Tools › Comps (rentcast.io). Without it, comps are entered by hand.
 RENTCAST_API_KEY = os.environ.get("RENTCAST_API_KEY", "").strip()
 # Smarter Contact (SMS). The webhook secret (starts with whsec_) checks that events
-# really come from Smarter Contact; the API key is for reading conversations.
+# really come from Smarter Contact; the API credential (client id + secret, from
+# Connect SI › API › Add credential) is for reading conversations.
 SMARTER_CONTACT_WEBHOOK_SECRET = os.environ.get("SMARTER_CONTACT_WEBHOOK_SECRET", "").strip()
-SMARTER_CONTACT_API_KEY = os.environ.get("SMARTER_CONTACT_API_KEY", "").strip()
+SMARTER_CONTACT_CLIENT_ID = os.environ.get("SMARTER_CONTACT_CLIENT_ID", "").strip()
+SMARTER_CONTACT_CLIENT_SECRET = os.environ.get("SMARTER_CONTACT_CLIENT_SECRET", "").strip()
+SMARTER_CONTACT_API_BASE = "https://api.smartercontact.com/rest"
 
 if len(SECRET_KEY) < 32:
     raise RuntimeError("SECRET_KEY is missing or too short - set it in .env (or the host's environment settings).")
