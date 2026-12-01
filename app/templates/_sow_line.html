@@ -1,8 +1,13 @@
-<div class="sow-line {{ 'is-optional' if not line.must }}" data-id="{{ line.id }}" data-group="{{ line.group_id or '' }}"
+<div class="sow-line {{ 'is-optional' if not line.must }}" data-id="{{ line.id }}" data-need="{{ 'fix' if line.must else 'check' }}" data-cat="{{ line.category or '-' }}"
      data-priority="{{ line.inspection_priority or '' }}" data-page="{{ line.inspection_page or '' }}">
   <span class="sow-handle" title="Drag to reorder or move to another section">⋮⋮</span>
   <input type="text" class="sow-location" value="{{ line.location }}" maxlength="120" placeholder="Location" list="sow-locations" aria-label="Location">
-  <input type="text" class="sow-category" value="{{ line.category or '' }}" maxlength="60" placeholder="Category" list="sow-categories" aria-label="Category">
+  <select class="sow-category cat-select" aria-label="Category">
+    <option value="">- No category -</option>
+    {% for c in categories %}<option value="{{ c.name }}" {{ 'selected' if c.name == line.category }}>{{ c.name }}</option>{% endfor %}
+    {% if line.category and line.category not in categories|map(attribute='name')|list %}<option value="{{ line.category }}" selected>{{ line.category }}</option>{% endif %}
+    <option value="__new__">+ New category…</option>
+  </select>
   <div class="sow-work-cell">
     <textarea class="sow-work" rows="1" aria-label="Work to be done">{{ line.work }}</textarea>
     <div class="sow-photos">

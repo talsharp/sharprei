@@ -32,9 +32,6 @@
 
     <form method="post" action="/s/{{ token }}" id="quote-form">
       {% set ns = namespace(n=0) %}
-      {% for group, lines in sow_sections(sow) %}
-      {% if lines %}
-      {% if group %}<h2 class="sow-public-group">{{ group.name }}</h2>{% endif %}
       {% for line in lines %}
       {% set ns.n = ns.n + 1 %}
       {% set p = prices.get(line.id) %}
@@ -52,8 +49,6 @@
           <input type="text" name="note_{{ line.id }}" class="sow-line-note" placeholder="Note (optional)" value="{{ p.note if p and p.note else '' }}" maxlength="500">
         </div>
       </div>
-      {% endfor %}
-      {% endif %}
       {% endfor %}
 
       <label class="sow-public-notes-field">Notes for the owner (optional)

@@ -1164,6 +1164,9 @@ class SowQuote(Base):
     sow_id: Mapped[int] = mapped_column(ForeignKey("sows.id", ondelete="CASCADE"), index=True)
     token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     contractor_name: Mapped[str] = mapped_column(String(120))
+    # Which categories this contractor prices, e.g. only "Electrical" for the electrician.
+    # Stored as a JSON list; empty = every line.
+    categories: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     provider_id: Mapped[Optional[int]] = mapped_column(ForeignKey("service_providers.id", ondelete="SET NULL"), nullable=True)
     contractor_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -1176,6 +1179,20 @@ class SowQuote(Base):
 
     def price_map(self) -> dict:
         return {p.line_id: p for p in self.prices}
+
+    @property
+    def category_list(self) -> list:
+        import json
+        try:
+            value = json.loads(self.categories) if self.categories else []
+        except ValueError:
+            return []
+        return [str(v) for v in value] if isinstance(value, list) else []
+
+    def covers(self, line) -> bool:
+        """True when this contractor is asked to price the line."""
+        cats = self.category_list
+        return not cats or (line.category or "") in cats
 
 
 class SowQuotePrice(Base):

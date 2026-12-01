@@ -36,74 +36,75 @@
 </div>
 
 <datalist id="sow-locations">{% for l in locations %}<option value="{{ l }}"></option>{% endfor %}</datalist>
-<datalist id="sow-categories">{% for c in categories %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
+{% macro cat_select(current, name='', cls='sow-category') %}
+<select {% if name %}name="{{ name }}"{% endif %} class="{{ cls }} cat-select" aria-label="Category">
+  <option value="">- No category -</option>
+  {% for c in categories %}<option value="{{ c.name }}" {{ 'selected' if c.name == current }}>{{ c.name }}</option>{% endfor %}
+  {% if current and current not in categories|map(attribute='name')|list %}<option value="{{ current }}" selected>{{ current }}</option>{% endif %}
+  <option value="__new__">+ New category…</option>
+</select>
+{% endmacro %}
 
-<div class="card view-{{ view }}" id="lines">
+<div class="card sow-view-{{ view }}" id="lines">
   <div class="card-head-row">
     <h3>Work list <span class="muted" style="font-weight:400; font-size:13px;" id="sow-count"></span></h3>
-    <div class="view-toggle" role="tablist" aria-label="Group the list by">
-      <a role="tab" class="{{ 'active' if view == 'section' }}" href="?view=section#lines" data-view="section">By section</a>
+    <div class="view-toggle" role="tablist" aria-label="Show as">
+      <a role="tab" class="{{ 'active' if view == 'list' }}" href="?view=list#lines" data-view="list">List</a>
       <a role="tab" class="{{ 'active' if view == 'category' }}" href="?view=category#lines" data-view="category">By category</a>
     </div>
-    {% if view == 'section' %}
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <form method="post" action="/tools/sow/{{ sow.id }}/groups/new" style="display:flex; gap:6px;">
-        <input type="text" name="name" placeholder="New section name" maxlength="120" style="width:180px;">
-        <button type="submit" class="secondary small">+ Add section</button>
-      </form>
-      {% if sow.groups %}
-      <form method="post" action="/tools/sow/{{ sow.id }}/groups/clear" onsubmit="return confirm('Remove all sections and keep every line in one list?');">
-        <button type="submit" class="secondary small" title="Remove the sections - every line stays, in one list">Use one list</button>
-      </form>
-      {% endif %}
+  </div>
+
+  <div class="sow-filters">
+    <div class="sow-filter-group" role="group" aria-label="Need to">
+      <span class="muted">Show:</span>
+      <button type="button" class="filter-chip active" data-need="">All</button>
+      <button type="button" class="filter-chip" data-need="fix">Need to fix</button>
+      <button type="button" class="filter-chip" data-need="check">Need to check</button>
+    </div>
+    {% if sow_cats %}
+    <div class="sow-filter-group" role="group" aria-label="Category">
+      <span class="muted">Category:</span>
+      <button type="button" class="filter-chip active" data-cat="">All</button>
+      {% for c, n in sow_cats %}<button type="button" class="filter-chip" data-cat="{{ c if c else '-' }}">{{ c or 'No category' }} <span class="chip-count">{{ n }}</span></button>{% endfor %}
     </div>
     {% endif %}
+    <a class="btn secondary small" id="filtered-pdf" href="/tools/sow/{{ sow.id }}/pdf" title="A PDF of what's showing now (no prices)">PDF of this view</a>
   </div>
+
   <div class="sow-columns"><span></span><span>Location</span><span>Category</span><span>Work to be done</span><span>Need to fix / check</span><span></span></div>
 
   {% if view == 'category' %}
-  {% for cat, lines in by_category %}
-  {% set fix = lines|selectattr('must')|list|length %}
-  <section class="sow-section">
+  {% for cat, cat_lines in by_category %}
+  <section class="sow-section sow-cat-section" data-cat="{{ cat or '-' }}">
     <div class="sow-section-head sow-cat-head">
       <strong>{{ cat or 'No category yet' }}</strong>
-      <span class="muted sow-section-count">{{ lines|length }} line{{ 's' if lines|length != 1 }} · {{ fix }} need to fix · {{ lines|length - fix }} need to check</span>
+      <span class="muted sow-section-count"></span>
     </div>
     <div class="sow-list">
-      {% for line in lines %}{% include "_sow_line.html" %}{% endfor %}
+      {% for line in cat_lines %}{% include "_sow_line.html" %}{% endfor %}
     </div>
   </section>
   {% else %}
-  <p class="muted">No lines yet.</p>
+  <p class="muted">No lines yet - add them in "List".</p>
   {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Grouped by category, with each line's location. Edit anything here; a line whose category you change moves to its new group. Add new lines and change the order in "By section".</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Grouped by category, with each line's location. You can edit here; a line whose category you change moves to its new group. Add lines and change the order in "List".</p>
   {% else %}
-  {% for group, lines in sow_sections(sow) %}
-  <section class="sow-section" data-group="{{ group.id if group else '' }}">
-    {% if group %}
-    <div class="sow-section-head">
-      <input type="text" class="sow-group-name" value="{{ group.name }}" maxlength="120" data-id="{{ group.id }}" aria-label="Section name">
-      <span class="muted sow-section-count"></span>
-      <form method="post" action="/tools/sow/groups/{{ group.id }}/delete" onsubmit="return confirm('Remove the section &quot;{{ group.name }}&quot;? Its lines are kept and move to {{ 'the first other section' if sow.groups|length > 1 else 'one plain list' }}.');">
-        <button type="submit" class="secondary small" title="Remove this section (its lines are kept)">Remove section</button>
-      </form>
-    </div>
-    {% endif %}
-    <div class="sow-list" data-group="{{ group.id if group else '' }}">
+  <section class="sow-section">
+    <div class="sow-list">
       {% for line in lines %}{% include "_sow_line.html" %}{% endfor %}
     </div>
-    <form class="sow-add" data-group="{{ group.id if group else '' }}" autocomplete="off">
+    <form class="sow-add" autocomplete="off">
       <span></span>
       <input type="text" name="location" placeholder="Location" maxlength="120" list="sow-locations">
-      <input type="text" name="category" placeholder="Category" maxlength="60" list="sow-categories">
+      {{ cat_select('', 'category', 'sow-add-category') }}
       <textarea name="work" rows="1" placeholder="+ Add work - e.g. Replace kitchen faucet"></textarea>
       <select name="must" aria-label="Need to fix or need to check"><option value="1">Need to fix</option><option value="0">Need to check</option></select>
       <button type="submit" class="small">Add</button>
     </form>
   </section>
-  {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to reorder it or move it to another section. Location is free text; pick a category or type a new one.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to change the order. Location is free text.</p>
   {% endif %}
+  <p class="muted sow-filter-empty" hidden>Nothing matches these filters.</p>
 
   <details class="sow-cat-manage">
     <summary>Categories ({{ categories|length }})</summary>
@@ -121,18 +122,27 @@
         <button type="submit" class="secondary small">Add</button>
       </form>
     </div>
-    <p class="muted" style="font-size:12px; margin:6px 0 0;">The list offered on every line, in all your SOWs. Typing a new category on a line adds it here too. Removing one only takes it off the list.</p>
+    <p class="muted" style="font-size:12px; margin:6px 0 0;">The categories offered on every line, in all your SOWs. "+ New category…" in any dropdown adds one here too. Removing one only takes it off the list.</p>
   </details>
 </div>
 
 <div class="card" id="quotes">
   <h3>Contractors</h3>
-  <form method="post" action="/tools/sow/{{ sow.id }}/quotes/new" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-    <input type="text" name="contractor_name" list="sow-providers" placeholder="Contractor name" required maxlength="120" style="min-width:240px;">
-    <datalist id="sow-providers">{% for p in providers %}<option value="{{ p.name }}"></option>{% endfor %}</datalist>
-    <button type="submit">Create private link</button>
+  <form method="post" action="/tools/sow/{{ sow.id }}/quotes/new" class="sow-quote-form">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <input type="text" name="contractor_name" list="sow-providers" placeholder="Contractor name" required maxlength="120" style="min-width:240px;">
+      <datalist id="sow-providers">{% for p in providers %}<option value="{{ p.name }}"></option>{% endfor %}</datalist>
+      <button type="submit">Create private link</button>
+    </div>
+    {% if sow_cats %}
+    <div class="sow-quote-cats">
+      <span class="muted">They price:</span>
+      <label><input type="checkbox" class="qc-all" checked> Everything</label>
+      {% for c, n in sow_cats %}<label><input type="checkbox" name="categories" value="{{ c or '' }}" class="qc-one"> {{ c or 'No category' }} <span class="muted">({{ n }})</span></label>{% endfor %}
+    </div>
+    {% endif %}
   </form>
-  <p class="muted" style="font-size:12px; margin:6px 0 12px;">Each contractor gets their own link: they see the list, type a price next to each line, and can download it as a PDF. Names from Service Providers are suggested as you type.</p>
+  <p class="muted" style="font-size:12px; margin:6px 0 12px;">Each contractor gets their own link: they see their lines - both "need to fix" and "need to check" - type a price next to each one, and can download it as a PDF. Tick categories to send only those (e.g. only Electrical to the electrician).</p>
 
   {% if sow.quotes %}
   <table class="sow-quotes-table">
@@ -142,7 +152,8 @@
       {% set t = sow_totals(sow, q) %}
       {% set url = share_base ~ '/s/' ~ q.token %}
       <tr>
-        <td><strong>{{ q.contractor_name }}</strong>{% if q.provider %} <a class="muted" href="/tools/providers/{{ q.provider.id }}" style="font-size:12px;">profile</a>{% endif %}</td>
+        <td><strong>{{ q.contractor_name }}</strong>{% if q.provider %} <a class="muted" href="/tools/providers/{{ q.provider.id }}" style="font-size:12px;">profile</a>{% endif %}
+          <div class="muted" style="font-size:12px;">{% if q.category_list %}{% for c in q.category_list %}{{ c or 'No category' }}{{ ', ' if not loop.last }}{% endfor %}{% else %}Everything{% endif %} · {{ t.lines }} line{{ 's' if t.lines != 1 }}</div></td>
         <td>
           {% if q.submitted_at %}<span class="badge badge-active">Quote in · {{ q.submitted_at.strftime('%b %d') }}</span>
           {% elif q.opened_at %}<span class="badge badge-watchlist">Opened · {{ q.opened_at.strftime('%b %d') }}</span>
@@ -175,9 +186,6 @@
     </thead>
     <tbody>
       {% set ns = namespace(n=0) %}
-      {% set maps = submitted|map(attribute='id')|list %}
-      {% for group, lines in sow_sections(sow) %}
-      {% if group and lines %}<tr class="sow-compare-group"><td colspan="{{ 4 + submitted|length }}">{{ group.name }}</td></tr>{% endif %}
       {% for line in lines %}
       {% set ns.n = ns.n + 1 %}
       {% set row_prices = [] %}
@@ -191,11 +199,11 @@
         {% for q in submitted %}
         {% set p = q.price_map().get(line.id) %}
         <td class="num {{ 'sow-low' if p and p.price is not none and low is not none and p.price|float == low }}" {% if p and p.note %}title="{{ p.note }}"{% endif %}>
-          {% if p and p.price is not none %}${{ "{:,.0f}".format(p.price|float) }}{% else %}<span class="muted">—</span>{% endif %}{% if p and p.note %} <span class="sow-note-dot" aria-label="Has a note">•</span>{% endif %}
+          {% if not q.covers(line) %}<span class="muted" style="font-size:11px;">not asked</span>
+          {% elif p and p.price is not none %}${{ "{:,.0f}".format(p.price|float) }}{% else %}<span class="muted">—</span>{% endif %}{% if p and p.note %} <span class="sow-note-dot" aria-label="Has a note">•</span>{% endif %}
         </td>
         {% endfor %}
       </tr>
-      {% endfor %}
       {% endfor %}
     </tbody>
     <tfoot>
@@ -239,20 +247,65 @@
   notes.addEventListener('input', function() { clearTimeout(notesTimer); notesTimer = setTimeout(saveNotes, 800); });
   notes.addEventListener('blur', function() { if (notesTimer) saveNotes(); });
 
-  // ----- section names -----
-  document.querySelectorAll('.sow-group-name').forEach(function(input) {
-    input.addEventListener('change', function() { if (input.value.trim()) post('/tools/sow/groups/' + input.dataset.id, {name: input.value}); });
-  });
+  // ----- filters: need to fix / check, and category -----
+  var need = '', catf = '';
+  try { var saved = JSON.parse(sessionStorage.getItem('sow.filter.' + SOW) || '{}'); need = saved.need || ''; catf = saved.cat || ''; } catch (e) {}
+  if (catf && !document.querySelector('.filter-chip[data-cat="' + CSS.escape(catf) + '"]')) catf = '';
+  function matches(l) { return (!need || l.dataset.need === need) && (!catf || l.dataset.cat === catf); }
+  function applyFilters() {
+    document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.classList.toggle('active', c.dataset.need === need); });
+    document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.classList.toggle('active', c.dataset.cat === catf); });
+    document.querySelectorAll('.sow-line').forEach(function(l) { l.classList.toggle('filtered-out', !matches(l)); });
+    document.querySelectorAll('.sow-cat-section').forEach(function(s) {
+      s.hidden = !s.querySelector('.sow-line:not([hidden]):not(.filtered-out)');
+    });
+    var pdf = document.getElementById('filtered-pdf'), q = [];
+    if (need) q.push('need=' + need);
+    if (catf) q.push('category=' + encodeURIComponent(catf));
+    pdf.href = '/tools/sow/' + SOW + '/pdf' + (q.length ? '?' + q.join('&') : '');
+    pdf.textContent = q.length ? 'PDF of this view' : 'PDF of the list';
+    try { sessionStorage.setItem('sow.filter.' + SOW, JSON.stringify({need: need, cat: catf})); } catch (e) {}
+    refreshCounts();
+  }
+  document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.addEventListener('click', function() { need = c.dataset.need; applyFilters(); }); });
+  document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.addEventListener('click', function() { catf = c.dataset.cat; applyFilters(); }); });
 
   // ----- counts -----
   function refreshCounts() {
-    var all = document.querySelectorAll('.sow-line:not([hidden])'), must = 0;
-    all.forEach(function(l) { if (!l.classList.contains('is-optional')) must++; });
-    document.getElementById('sow-count').textContent = '· ' + all.length + ' line' + (all.length === 1 ? '' : 's') + ' (' + must + ' need to fix, ' + (all.length - must) + ' need to check)';
-    document.querySelectorAll('.sow-section').forEach(function(s) {
-      var c = s.querySelector('.sow-section-count'); if (!c || s.querySelector('.sow-cat-head')) return;
-      var n = s.querySelectorAll('.sow-line:not([hidden])').length;
-      c.textContent = n + ' line' + (n === 1 ? '' : 's');
+    var all = document.querySelectorAll('.sow-line:not([hidden])'), shown = 0, fix = 0, check = 0;
+    all.forEach(function(l) {
+      if (l.classList.contains('filtered-out')) return;
+      shown++; if (l.dataset.need === 'fix') fix++; else check++;
+    });
+    var filtered = shown !== all.length;
+    document.getElementById('sow-count').textContent = '· ' + (filtered ? shown + ' of ' + all.length : all.length) + ' line' + (all.length === 1 ? '' : 's') + ' (' + fix + ' need to fix, ' + check + ' need to check)';
+    document.querySelectorAll('.sow-cat-section').forEach(function(s) {
+      var ls = s.querySelectorAll('.sow-line:not([hidden]):not(.filtered-out)'), f = 0;
+      ls.forEach(function(l) { if (l.dataset.need === 'fix') f++; });
+      s.querySelector('.sow-section-count').textContent = ls.length + ' line' + (ls.length === 1 ? '' : 's') + ' · ' + f + ' need to fix · ' + (ls.length - f) + ' need to check';
+    });
+    document.querySelector('.sow-filter-empty').hidden = !(all.length && !shown);
+  }
+
+  // ----- category dropdowns: "+ New category…" asks for a name and adds it everywhere -----
+  function addCategoryOption(name) {
+    document.querySelectorAll('select.cat-select').forEach(function(s) {
+      if (Array.prototype.some.call(s.options, function(o) { return o.value.toLowerCase() === name.toLowerCase(); })) return;
+      var o = document.createElement('option'); o.value = o.textContent = name;
+      s.insertBefore(o, s.querySelector('option[value="__new__"]'));
+    });
+  }
+  function pickCategory(select, onPicked) {
+    var before = select.dataset.prev || '';
+    if (select.value !== '__new__') { select.dataset.prev = select.value; onPicked(select.value); return; }
+    var name = (prompt('New category name (e.g. Landscaping):') || '').trim();
+    if (!name) { select.value = before; return; }
+    post('/tools/sow/categories/new', {name: name}).then(function() {
+      addCategoryOption(name);
+      var match = Array.prototype.find.call(select.options, function(o) { return o.value.toLowerCase() === name.toLowerCase(); });
+      select.value = match ? match.value : name;
+      select.dataset.prev = select.value;
+      onPicked(select.value);
     });
   }
 
@@ -261,9 +314,13 @@
     var id = line.dataset.id;
     var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work'), cat = line.querySelector('.sow-category');
     grow(work);
+    cat.dataset.prev = cat.value;
     cat.addEventListener('change', function() {
-      post('/tools/sow/lines/' + id, {category: cat.value}).then(function() {
-        if (VIEW === 'category') location.reload();
+      pickCategory(cat, function(value) {
+        post('/tools/sow/lines/' + id, {category: value}).then(function() {
+          line.dataset.cat = value || '-';
+          if (VIEW === 'category') location.reload(); else applyFilters();
+        });
       });
     });
     work.addEventListener('input', function() { grow(work); });
@@ -278,23 +335,24 @@
         post('/tools/sow/lines/' + id, {must: b.dataset.must}).then(function() {
           line.querySelectorAll('.sow-must-toggle button').forEach(function(x) { x.classList.toggle('on', x === b); });
           line.classList.toggle('is-optional', b.dataset.must === '0');
-          refreshCounts();
+          line.dataset.need = b.dataset.must === '1' ? 'fix' : 'check';
+          applyFilters();
         });
       });
     });
     line.querySelector('.sow-delete').addEventListener('click', function() {
-      var data = {location: loc.value, work: work.value, category: cat.value, must: !line.classList.contains('is-optional'),
-                  group_id: line.closest('.sow-list').dataset.group || line.dataset.group, inspection_priority: line.dataset.priority,
+      var data = {location: loc.value, work: work.value, category: cat.value === '__new__' ? '' : cat.value,
+                  must: !line.classList.contains('is-optional'), inspection_priority: line.dataset.priority,
                   inspection_page: line.dataset.page};
       post('/tools/sow/lines/' + id + '/delete').then(function(r) { return r.json(); }).then(function(res) {
         data.photo_ids = res.photo_ids || [];
-        line.hidden = true; refreshCounts();
+        line.hidden = true; applyFilters();
         undoable('Line deleted', {
           undo: function() {
             post('/tools/sow/' + SOW + '/lines/restore', data, true).then(function(r) { return r.json(); }).then(function(res) {
               line.insertAdjacentHTML('afterend', res.html);
               var fresh = line.nextElementSibling;
-              line.remove(); wire(fresh); refreshCounts(); saveOrder();
+              line.remove(); wire(fresh); saveOrder(); applyFilters();
             });
           },
           commit: function() { line.remove(); }
@@ -314,7 +372,7 @@
         .then(function(html) {
           line.insertAdjacentHTML('afterend', html);
           var fresh = line.nextElementSibling;
-          line.remove(); wire(fresh);
+          line.remove(); wire(fresh); applyFilters();
         })
         .catch(function() { label.classList.remove('busy'); alert('Could not upload the photo - try again.'); });
     });
@@ -328,8 +386,9 @@
         });
       });
     });
-    // Drag only from the handle.
+    // Drag only from the handle (the list's order is changed in "List").
     var handle = line.querySelector('.sow-handle');
+    if (VIEW !== 'list') return;
     handle.addEventListener('mousedown', function() { line.draggable = true; });
     handle.addEventListener('mouseup', function() { line.draggable = false; });
     line.addEventListener('dragstart', function(e) { dragging = line; line.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); });
@@ -339,53 +398,56 @@
     });
   }
 
-  // ----- drag between lines and sections -----
+  // ----- drag to reorder -----
   var dragging = null;
-  function lineAfter(list, y) {
-    var rows = list.querySelectorAll('.sow-line:not(.dragging):not([hidden])');
-    for (var i = 0; i < rows.length; i++) {
-      var box = rows[i].getBoundingClientRect();
-      if (y < box.top + box.height / 2) return rows[i];
-    }
-    return null;
-  }
-  document.querySelectorAll('.sow-section').forEach(function(section) {
-    var list = section.querySelector('.sow-list');
-    section.addEventListener('dragover', function(e) {
+  var mainList = document.querySelector('.sow-view-list .sow-list');
+  if (mainList) {
+    mainList.addEventListener('dragover', function(e) {
       if (!dragging) return;
       e.preventDefault();
-      var after = lineAfter(list, e.clientY);
-      if (after) list.insertBefore(dragging, after); else list.appendChild(dragging);
+      var rows = mainList.querySelectorAll('.sow-line:not(.dragging):not([hidden])'), after = null;
+      for (var i = 0; i < rows.length; i++) {
+        var box = rows[i].getBoundingClientRect();
+        if (e.clientY < box.top + box.height / 2) { after = rows[i]; break; }
+      }
+      if (after) mainList.insertBefore(dragging, after); else mainList.appendChild(dragging);
     });
-  });
+  }
   function saveOrder() {
-    if (VIEW === 'category') { refreshCounts(); return; }  // the order is set in "By section"
-    var groups = Array.prototype.map.call(document.querySelectorAll('.sow-list'), function(list) {
-      return {id: list.dataset.group || null,
-              lines: Array.prototype.map.call(list.querySelectorAll('.sow-line:not([hidden])'), function(l) { return l.dataset.id; })};
-    });
-    post('/tools/sow/' + SOW + '/order', {groups: groups}, true);
-    refreshCounts();
+    if (!mainList) return;  // the order is set in "List"
+    var ids = Array.prototype.map.call(mainList.querySelectorAll('.sow-line:not([hidden])'), function(l) { return l.dataset.id; });
+    post('/tools/sow/' + SOW + '/order', {lines: ids}, true);
   }
 
   // ----- add a line -----
   document.querySelectorAll('.sow-add').forEach(function(form) {
-    var work = form.querySelector('textarea');
+    var work = form.querySelector('textarea'), cat = form.querySelector('select.cat-select');
+    cat.addEventListener('change', function() { pickCategory(cat, function() {}); });
     work.addEventListener('input', function() { grow(work); });
     work.addEventListener('keydown', function(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
     form.addEventListener('submit', function(e) {
       e.preventDefault();
       if (!work.value.trim()) { work.focus(); return; }
-      var data = {location: form.location.value, category: form.category.value, work: work.value, must: form.must.value, group_id: form.dataset.group};
+      var data = {location: form.location.value, category: cat.value === '__new__' ? '' : cat.value, work: work.value, must: form.must.value};
       post('/tools/sow/' + SOW + '/lines/new', data).then(function(r) { return r.text(); }).then(function(html) {
         var list = form.closest('.sow-section').querySelector('.sow-list');
         list.insertAdjacentHTML('beforeend', html);
         wire(list.lastElementChild);
         work.value = ''; grow(work); work.focus();
-        refreshCounts();
+        applyFilters();
       });
     });
   });
+
+  // ----- contractor link: "Everything" or some categories -----
+  var qAll = document.querySelector('.qc-all');
+  if (qAll) {
+    var ones = document.querySelectorAll('.qc-one');
+    qAll.addEventListener('change', function() { if (qAll.checked) ones.forEach(function(o) { o.checked = false; }); });
+    ones.forEach(function(o) { o.addEventListener('change', function() {
+      qAll.checked = !Array.prototype.some.call(ones, function(x) { return x.checked; });
+    }); });
+  }
 
   // ----- copy a contractor link -----
   document.querySelectorAll('.copy-link').forEach(function(b) {
@@ -397,7 +459,7 @@
   });
 
   document.querySelectorAll('.sow-line').forEach(wire);
-  refreshCounts();
+  applyFilters();
 })();
 </script>
 

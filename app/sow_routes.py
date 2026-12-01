@@ -16,14 +16,13 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import ServiceProvider, Sow, SowCategory, SowGroup, SowLine, SowPhoto, SowQuote, SowQuotePrice
+from app.models import ServiceProvider, Sow, SowCategory, SowLine, SowPhoto, SowQuote, SowQuotePrice
 from app.sow import (
-    adopt_staged_photo, build_pdf, clean_old_imports, extract_item_photos, import_folder, new_token, ordered_lines,
-    parse_inspection_report, photo_path, quote_totals, save_photo, sections, sow_folder, stage_report_photos,
-    staged_photos,
+    adopt_staged_photo, build_pdf, clean_old_imports, extract_item_photos, filter_lines, import_folder, new_token,
+    ordered_lines, parse_inspection_report, photo_path, quote_lines, quote_totals, save_photo, sections, sow_folder,
+    stage_report_photos, staged_photos,
 )
 
-DEFAULT_GROUPS = ["Main work", "Additional / small fixes"]
 MAX_REPORT_MB = 40
 MAX_PHOTO_MB = 25
 LOOSE_PHOTO_KEEP = timedelta(hours=1)  # photos of a deleted line wait this long for Undo
@@ -59,6 +58,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     router = APIRouter()
     templates.env.globals["sow_sections"] = sections
     templates.env.globals["sow_totals"] = quote_totals
+    templates.env.globals["sow_quote_lines"] = quote_lines
 
     def _share_base(request: Request) -> str:
         return config.PUBLIC_URL or config.BASE_URL or str(request.base_url).rstrip("/")
@@ -96,12 +96,14 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         locations = sorted({l.location for s in db.query(Sow).all() for l in s.lines if l.location}, key=str.lower)
         categories = _categories(db)
         view = request.query_params.get("view")
-        view = view if view in ("section", "category") else request.cookies.get("sow_view", "section")
+        view = view if view in ("list", "category") else request.cookies.get("sow_view", "list")
+        by_category = _by_category(sow, categories)
         return {
             "request": request, "active": "sow", "sow": sow, "providers": providers, "locations": locations,
             "share_base": _share_base(request), "submitted": [q for q in sow.quotes if q.submitted_at],
-            "categories": categories, "view": view if view in ("section", "category") else "section",
-            "by_category": _by_category(sow, categories),
+            "categories": categories, "view": view if view in ("list", "category") else "list",
+            "by_category": by_category, "lines": ordered_lines(sow),
+            "sow_cats": [(c, len(ls)) for c, ls in by_category],  # categories used in this SOW, with counts
             "used_categories": {l.category for s in db.query(Sow).all() for l in s.lines if l.category},
         }
 
@@ -120,8 +122,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             db.commit()
 
     def _line_row(request: Request, db: Session, line: SowLine):
-        sow = line.sow
-        return templates.TemplateResponse("_sow_line.html", {"request": request, "line": line, "sow": sow})
+        return templates.TemplateResponse("_sow_line.html", {"request": request, "line": line, "sow": line.sow,
+                                                             "categories": _categories(db)})
 
     # ---------- list ----------
 
@@ -135,9 +137,6 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         title = title.strip()[:255] or "New scope of work"
         sow = Sow(title=title)
         db.add(sow)
-        db.flush()
-        for i, name in enumerate(DEFAULT_GROUPS):
-            db.add(SowGroup(sow_id=sow.id, name=name, position=i))
         db.commit()
         return RedirectResponse(f"/tools/sow/{sow.id}", status_code=303)
 
@@ -179,11 +178,17 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         return RedirectResponse("/tools/sow", status_code=303)
 
     @router.get("/tools/sow/{sow_id}/pdf")
-    def sow_pdf(sow_id: int, db: Session = Depends(get_db)):
+    def sow_pdf(sow_id: int, need: str = "", category: str = "", db: Session = Depends(get_db)):
+        """The list without prices - all of it, or what the filters on the page show."""
         sow = db.get(Sow, sow_id)
         if not sow:
             return Response(status_code=404)
-        return Response(build_pdf(sow), media_type="application/pdf",
+        need = need if need in ("fix", "check") else ""
+        lines = filter_lines(ordered_lines(sow), need, category)
+        parts = [{"fix": "Need to fix", "check": "Need to check"}.get(need, ""),
+                 "No category" if category == "-" else category]
+        subtitle = "Showing: " + " · ".join(p for p in parts if p) if any(parts) else ""
+        return Response(build_pdf(sow, lines=lines, subtitle=subtitle), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{_pdf_name(sow)}"'})
 
     # ---------- lines ----------
@@ -194,10 +199,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         sow = db.get(Sow, sow_id)
         if not sow or not work.strip():
             return Response(status_code=204)
-        gid = _int(group_id)
-        if gid not in {g.id for g in sow.groups}:
-            gid = sow.groups[0].id if sow.groups else None
-        line = SowLine(sow_id=sow.id, group_id=gid, position=_next_position(db, sow.id),
+        line = SowLine(sow_id=sow.id, group_id=None, position=_next_position(db, sow.id),
                        location=location.strip()[:120], work=work.strip(), must=must == "1",
                        category=_category(db, category))
         db.add(line)
@@ -243,8 +245,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         sow = db.get(Sow, sow_id)
         if not sow:
             return Response(status_code=404)
-        gid = _int(data.get("group_id"))
-        line = SowLine(sow_id=sow.id, group_id=gid if gid in {g.id for g in sow.groups} else (sow.groups[0].id if sow.groups else None),
+        line = SowLine(sow_id=sow.id, group_id=None,
                        position=_int(data.get("position")) or _next_position(db, sow.id),
                        location=str(data.get("location", ""))[:120], work=str(data.get("work", "")) or "-",
                        category=_category(db, data.get("category")),
@@ -258,7 +259,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
                 photo.line_id = line.id
         db.commit()
         db.refresh(line)
-        return {"id": line.id, "html": templates.get_template("_sow_line.html").render(line=line, sow=sow, request=request)}
+        return {"id": line.id, "html": templates.get_template("_sow_line.html").render(
+            line=line, sow=sow, request=request, categories=_categories(db))}
 
     @router.post("/tools/sow/lines/{line_id}/photos")
     async def line_photos_add(line_id: int, request: Request, photos: List[UploadFile] = File(...), db: Session = Depends(get_db)):
@@ -303,80 +305,20 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
 
     @router.post("/tools/sow/{sow_id}/order")
     async def lines_order(sow_id: int, request: Request, db: Session = Depends(get_db)):
-        """Body: {"groups": [{"id": 3, "lines": [5, 2]}, ...]} (id null = no sections)."""
+        """Body: {"lines": [5, 2, 9, ...]} - the list's new order."""
         sow = db.get(Sow, sow_id)
         if not sow:
             return Response(status_code=404)
         data = await request.json()
-        valid_groups = {g.id for g in sow.groups}
         lines = {l.id: l for l in sow.lines}
         pos = 0
-        for block in data.get("groups", []):
-            gid = _int(block.get("id"))
-            for lid in block.get("lines", []):
-                line = lines.get(_int(lid))
-                if line:
-                    pos += 1
-                    line.position = pos
-                    if gid in valid_groups:
-                        line.group_id = gid
+        for lid in data.get("lines", []):
+            line = lines.get(_int(lid))
+            if line:
+                pos += 1
+                line.position = pos
         db.commit()
         return Response(status_code=204)
-
-    # ---------- sections ----------
-
-    @router.post("/tools/sow/{sow_id}/groups/new")
-    def group_new(sow_id: int, name: str = Form(""), db: Session = Depends(get_db)):
-        sow = db.get(Sow, sow_id)
-        if sow:
-            had_groups = bool(sow.groups)
-            group = SowGroup(sow_id=sow.id, name=name.strip()[:120] or "New section",
-                             position=(max((g.position for g in sow.groups), default=-1) + 1))
-            db.add(group)
-            db.flush()
-            if not had_groups:  # the plain list becomes the first section
-                for line in sow.lines:
-                    line.group_id = group.id
-            db.commit()
-        return RedirectResponse(f"/tools/sow/{sow_id}#lines", status_code=303)
-
-    @router.post("/tools/sow/groups/{group_id}")
-    def group_rename(group_id: int, name: str = Form(""), db: Session = Depends(get_db)):
-        group = db.get(SowGroup, group_id)
-        if group and name.strip():
-            group.name = name.strip()[:120]
-            db.commit()
-        return Response(status_code=204)
-
-    @router.post("/tools/sow/groups/{group_id}/delete")
-    def group_delete(group_id: int, db: Session = Depends(get_db)):
-        """Removes a section, never its lines: they move to the first other section
-        (or, when it was the last section, the SOW becomes one plain list)."""
-        group = db.get(SowGroup, group_id)
-        if not group:
-            return RedirectResponse("/tools/sow", status_code=303)
-        sow = group.sow
-        others = [g for g in sow.groups if g.id != group.id]
-        for line in sow.lines:
-            if line.group_id == group.id:
-                line.group_id = others[0].id if others else None
-        db.delete(group)
-        db.commit()
-        return RedirectResponse(f"/tools/sow/{sow.id}#lines", status_code=303)
-
-    @router.post("/tools/sow/{sow_id}/groups/clear")
-    def groups_clear(sow_id: int, db: Session = Depends(get_db)):
-        """One plain list: removes every section, keeps all lines in their order."""
-        sow = db.get(Sow, sow_id)
-        if sow:
-            order = ordered_lines(sow)
-            for i, line in enumerate(order):
-                line.group_id = None
-                line.position = i + 1
-            for g in list(sow.groups):
-                db.delete(g)
-            db.commit()
-        return RedirectResponse(f"/tools/sow/{sow_id}#lines", status_code=303)
 
     # ---------- inspection report ----------
 
@@ -424,7 +366,6 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not sow:
             return RedirectResponse("/tools/sow", status_code=303)
         form = await request.form()
-        valid_groups = {g.id for g in sow.groups}
         pos = _next_position(db, sow.id)
         added = 0
         token = (form.get("import_token") or "").strip()
@@ -436,9 +377,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             work = (form.get(f"work_{i}") or "").strip()
             if not work:
                 continue
-            gid = _int(form.get(f"group_{i}"))
             line = SowLine(
-                sow_id=sow.id, group_id=gid if gid in valid_groups else (sow.groups[0].id if sow.groups else None),
+                sow_id=sow.id, group_id=None,
                 position=pos, location=(form.get(f"location_{i}") or "").strip()[:120], work=work,
                 must=form.get(f"must_{i}") == "1", inspection_priority=(form.get(f"priority_{i}") or None),
                 inspection_page=_int(form.get(f"page_{i}")), category=_category(db, form.get(f"category_{i}")),
@@ -479,12 +419,18 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     # ---------- contractor links ----------
 
     @router.post("/tools/sow/{sow_id}/quotes/new")
-    def quote_new(sow_id: int, contractor_name: str = Form(""), db: Session = Depends(get_db)):
+    async def quote_new(sow_id: int, request: Request, db: Session = Depends(get_db)):
+        """A contractor's link; optionally only some categories (the electrician gets Electrical)."""
         sow = db.get(Sow, sow_id)
-        name = contractor_name.strip()[:120]
+        form = await request.form()
+        name = (form.get("contractor_name") or "").strip()[:120]
         if sow and name:
+            picked = [c for c in form.getlist("categories") if c]
+            used = {l.category or "" for l in sow.lines}
+            cats = None if not picked or set(picked) >= used else json.dumps(picked)
             provider = db.query(ServiceProvider).filter(func.lower(ServiceProvider.name) == name.lower()).first()
-            db.add(SowQuote(sow_id=sow.id, token=new_token(), contractor_name=name, provider_id=provider.id if provider else None))
+            db.add(SowQuote(sow_id=sow.id, token=new_token(), contractor_name=name, categories=cats,
+                            provider_id=provider.id if provider else None))
             db.commit()
         return RedirectResponse(f"/tools/sow/{sow_id}#quotes", status_code=303)
 
@@ -513,6 +459,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             db.commit()
         return templates.TemplateResponse("sow_public.html", {
             "request": request, "quote": quote, "sow": quote.sow, "prices": quote.price_map(),
+            "lines": quote_lines(quote.sow, quote),
             "preview": bool(preview), "saved": bool(saved), "token": token,
         })
 
@@ -523,7 +470,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             return Response(status_code=404)
         form = await request.form()
         existing = quote.price_map()
-        for line in quote.sow.lines:
+        for line in quote_lines(quote.sow, quote):
             price = _price(form.get(f"price_{line.id}"))
             note = (form.get(f"note_{line.id}") or "").strip() or None
             row = existing.get(line.id)
@@ -555,7 +502,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not quote:
             return Response(status_code=404)
         sow = quote.sow
-        return Response(build_pdf(sow, quote if quote.prices else None), media_type="application/pdf",
+        return Response(build_pdf(sow, quote if quote.prices else None, lines=quote_lines(sow, quote)), media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{_pdf_name(sow, quote if quote.prices else None)}"'})
 
     return router

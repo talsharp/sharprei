@@ -13,7 +13,6 @@
 {% if error %}
 <div class="card"><p style="margin:0;" class="profit-down">{{ error }}</p></div>
 {% else %}
-<datalist id="sow-categories">{% for c in categories %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
 <form method="post" action="/tools/sow/{{ sow.id }}/import/confirm" id="import-form">
 <input type="hidden" name="import_token" value="{{ token }}">
 <div class="card">
@@ -30,7 +29,7 @@
   <p class="muted" style="font-size:12px; margin:0 0 10px;">Untick what you don't want. The category is a guess from the wording - fix it, the location and the wording now or later. An item's photos go onto its first ticked line (when one item has several issues, the photos show once). The inspector's color is shown on the left: <span class="sow-dot red"></span> top priority, <span class="sow-dot blue"></span> lower priority.</p>
   <div style="overflow-x:auto;">
   <table class="sow-import-table">
-    <thead><tr><th></th><th></th><th>Location</th><th>Category</th><th>Work to be done</th><th>Need to</th>{% if sow.groups %}<th>Section</th>{% endif %}</tr></thead>
+    <thead><tr><th></th><th></th><th>Location</th><th>Category</th><th>Work to be done</th><th>Need to</th></tr></thead>
     <tbody>
       {% for it in items %}
       {% set i = loop.index0 %}
@@ -38,7 +37,14 @@
         <td><input type="checkbox" name="take_{{ i }}" value="1" checked aria-label="Add this item"></td>
         <td><span class="sow-dot {{ it.priority or '' }}" title="{{ 'Top priority (red)' if it.priority == 'red' else 'Lower priority (blue)' if it.priority == 'blue' else '' }}"></span></td>
         <td><input type="text" name="location_{{ i }}" value="{{ it.location }}" maxlength="120" style="width:170px;"></td>
-        <td><input type="text" name="category_{{ i }}" value="{{ it.category }}" maxlength="60" list="sow-categories" style="width:150px;"></td>
+        <td>
+          <select name="category_{{ i }}" class="cat-select" style="width:170px;">
+            <option value="">- No category -</option>
+            {% for c in categories %}<option value="{{ c.name }}" {{ 'selected' if c.name == it.category }}>{{ c.name }}</option>{% endfor %}
+            {% if it.category not in categories|map(attribute='name')|list %}<option value="{{ it.category }}" selected>{{ it.category }}</option>{% endif %}
+            <option value="__new__">+ New category…</option>
+          </select>
+        </td>
         <td>
           <textarea name="work_{{ i }}" rows="2">{{ it.work }}</textarea>
           <span class="muted" style="font-size:11px;">Report page {{ it.page }}</span>
@@ -59,13 +65,6 @@
           <input type="hidden" name="page_{{ i }}" value="{{ it.page or '' }}">
           <input type="hidden" name="item_{{ i }}" value="{{ it.item_no or '' }}">
         </td>
-        {% if sow.groups %}
-        <td>
-          <select name="group_{{ i }}">
-            {% for g in sow.groups %}<option value="{{ g.id }}" {{ 'selected' if loop.first }}>{{ g.name }}</option>{% endfor %}
-          </select>
-        </td>
-        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
@@ -89,6 +88,22 @@
     rows.forEach(function(r) { r.classList.toggle('unticked', !r.querySelector('input[type=checkbox]').checked); });
   }
   document.querySelectorAll('.import-row input[type=checkbox]').forEach(function(cb) { cb.addEventListener('change', count); });
+  // "+ New category…": ask for the name, add it to every dropdown on the page (saved with the lines).
+  document.querySelectorAll('select.cat-select').forEach(function(s) {
+    s.dataset.prev = s.value;
+    s.addEventListener('change', function() {
+      if (s.value !== '__new__') { s.dataset.prev = s.value; return; }
+      var name = (prompt('New category name (e.g. Landscaping):') || '').trim();
+      if (!name) { s.value = s.dataset.prev || ''; return; }
+      document.querySelectorAll('select.cat-select').forEach(function(x) {
+        if (Array.prototype.some.call(x.options, function(o) { return o.value.toLowerCase() === name.toLowerCase(); })) return;
+        var o = document.createElement('option'); o.value = o.textContent = name;
+        x.insertBefore(o, x.querySelector('option[value="__new__"]'));
+      });
+      var match = Array.prototype.find.call(s.options, function(o) { return o.value.toLowerCase() === name.toLowerCase(); });
+      s.value = match.value; s.dataset.prev = s.value;
+    });
+  });
   document.querySelectorAll('[data-bulk]').forEach(function(b) {
     b.addEventListener('click', function() {
       var k = b.dataset.bulk;

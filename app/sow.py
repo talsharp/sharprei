@@ -3,7 +3,10 @@ Tools › SOW (scope of work), Tal 2026-12-01.
 
 A SOW is a list of work for one house: each line has a free-text location, a
 category (trade), the work, and "Need to fix" / "Need to check" (stored as
-must=True/False - "need to check" lines are priced and decided after the quote). Lines can sit in one plain list or in groups ("Main
+must=True/False - "need to check" lines are priced and decided after the quote).
+Sections were dropped on 2026-12-01 (Tal: "not needed") - one list, which can be
+viewed by category and filtered by fix/check and category. A contractor's link
+can be limited to categories (the electrician sees only Electrical). Lines can sit in one plain list or in groups ("Main
 work", "Additional / small fixes" - names and number are up to Tal). Each
 contractor gets a private link (/s/<token>) to price every line and download a
 PDF; Tal compares the quotes side by side.
@@ -217,10 +220,28 @@ def ordered_lines(sow) -> list:
     return [line for _, lines in sections(sow) for line in lines]
 
 
+def filter_lines(lines, need: str = "", category: str = "") -> list:
+    """need: "fix" / "check" / "" (all); category: a name, "-" (no category) or "" (all)."""
+    out = []
+    for line in lines:
+        if need == "fix" and not line.must or need == "check" and line.must:
+            continue
+        if category == "-" and line.category or category and category != "-" and (line.category or "") != category:
+            continue
+        out.append(line)
+    return out
+
+
+def quote_lines(sow, quote) -> list:
+    """The lines a contractor is asked to price, in list order."""
+    lines = ordered_lines(sow)
+    return [l for l in lines if quote.covers(l)] if quote else lines
+
+
 def quote_totals(sow, quote) -> dict:
     prices = quote.price_map() if quote else {}
     t = {"must": 0.0, "optional": 0.0, "priced": 0, "lines": 0}
-    for line in sow.lines:
+    for line in quote_lines(sow, quote):
         t["lines"] += 1
         p = prices.get(line.id)
         if p is not None and p.price is not None:
@@ -275,7 +296,7 @@ def _pdf_photos(pdf, line) -> None:
     pdf.set_y(pdf.get_y() + row_h + gap)
 
 
-def build_pdf(sow, quote=None) -> bytes:
+def build_pdf(sow, quote=None, lines=None, subtitle: str = "") -> bytes:
     from fpdf import FPDF
 
     prices = quote.price_map() if quote else {}
@@ -290,6 +311,9 @@ def build_pdf(sow, quote=None) -> bytes:
     if quote:
         pdf.set_font("Helvetica", "", 10)
         pdf.cell(0, 6, _latin(f"Contractor: {quote.contractor_name}"), new_x="LMARGIN", new_y="NEXT")
+    if subtitle:
+        pdf.set_font("Helvetica", "", 10)
+        pdf.cell(0, 6, _latin(subtitle), new_x="LMARGIN", new_y="NEXT")
     if sow.notes:
         pdf.ln(2)
         pdf.set_font("Helvetica", "", 10)
@@ -307,16 +331,12 @@ def build_pdf(sow, quote=None) -> bytes:
         pdf.ln()
 
     n = 0
-    for group, lines in sections(sow):
-        if not lines:
-            continue
-        if group:
-            pdf.ln(2)
-            pdf.set_font("Helvetica", "B", 12)
-            pdf.cell(0, 8, _latin(group.name), new_x="LMARGIN", new_y="NEXT")
+    if lines is None:
+        lines = quote_lines(sow, quote)
+    for block in [lines] if lines else []:
         header_row()
         pdf.set_font("Helvetica", "", 9)
-        for line in lines:
+        for line in block:
             n += 1
             p = prices.get(line.id)
             price = _money(float(p.price)) if p is not None and p.price is not None else ""
