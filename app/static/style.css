@@ -1241,3 +1241,11 @@ body.gal-lock { overflow: hidden; }
 .gal-overlay.single .gal-prev, .gal-overlay.single .gal-next { display: none; }
 .gal-count { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; color: #fff; font-size: 14px; opacity: .85; }
 @media (max-width: 600px) { .gal-prev, .gal-next { top: auto !important; bottom: 10px; transform: none !important; } }
+
+/* SOW: drag categories, drop photos; contractor filters wrap and don't cover the list */
+.sow-cat-drag { cursor: grab; color: var(--muted); padding: 0 6px 0 2px; user-select: none; }
+.sow-cat-section.dragging { opacity: .45; }
+.sow-line.photo-drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: #EEF5FD; }
+.sow-public-filters { position: static; padding: 4px 0; }
+.sow-public-filters .sow-filter-group { overflow-x: visible; flex-wrap: wrap; }
+.sow-public-group { scroll-margin-top: 12px; }

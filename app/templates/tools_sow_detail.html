@@ -75,8 +75,10 @@
 
   {% if view == 'category' %}
   {% for cat, cat_lines in by_category %}
-  <section class="sow-section sow-cat-section" data-cat="{{ cat or '-' }}">
+  {% set match = categories|selectattr('name', 'equalto', cat)|list if cat else [] %}
+  <section class="sow-section sow-cat-section" data-cat="{{ cat or '-' }}" data-cat-id="{{ match[0].id if match else '' }}">
     <div class="sow-section-head sow-cat-head">
+      {% if match %}<span class="sow-cat-drag" draggable="true" title="Drag to move this whole category up or down">⋮⋮</span>{% endif %}
       <strong>{{ cat or 'No category yet' }}</strong>
       <span class="muted sow-section-count"></span>
     </div>
@@ -87,7 +89,7 @@
   {% else %}
   <p class="muted">No lines yet - add them in "List".</p>
   {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Grouped by category, with each line's location. You can edit here; a line whose category you change moves to its new group. Add lines and change the order in "List".</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Drag a category by its ⋮⋮ to move it up or down (e.g. Electrical first, then Plumbing), and drag items by ⋮⋮ to order them inside their category. The contractor's page, the PDF and the comparison use this order. A line whose category you change moves to its new group. Drop photos from your computer onto any item to add them.</p>
   {% else %}
   <section class="sow-section">
     <div class="sow-list">
@@ -102,7 +104,7 @@
       <button type="submit" class="small">Add</button>
     </form>
   </section>
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to change the order. Location is free text.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to change the order. Location is free text. Drop photos from your computer onto any item to add them.</p>
   {% endif %}
   <p class="muted sow-filter-empty" hidden>Nothing matches these filters.</p>
 
@@ -387,12 +389,23 @@
         });
       });
     });
-    // Photos (optional): add, remove.
+    // Photos (optional): add with the button or by dropping files on the item, remove.
     var fileInput = line.querySelector('.sow-photo-add input');
-    fileInput.addEventListener('change', function() {
-      if (!fileInput.files.length) return;
+    fileInput.addEventListener('change', function() { uploadPhotos(fileInput.files); });
+    function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1; }
+    line.addEventListener('dragover', function(e) { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); line.classList.add('photo-drop'); });
+    line.addEventListener('dragleave', function(e) { if (!line.contains(e.relatedTarget)) line.classList.remove('photo-drop'); });
+    line.addEventListener('drop', function(e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      line.classList.remove('photo-drop');
+      var images = Array.prototype.filter.call(e.dataTransfer.files, function(f) { return /^image\//.test(f.type) || /\.(heic|heif)$/i.test(f.name); });
+      if (images.length) uploadPhotos(images); else alert('Only photos can be dropped here.');
+    });
+    function uploadPhotos(files) {
+      if (!files || !files.length) return;
       var fd = new FormData();
-      Array.prototype.forEach.call(fileInput.files, function(f) { fd.append('photos', f); });
+      Array.prototype.forEach.call(files, function(f) { fd.append('photos', f); });
       var label = line.querySelector('.sow-photo-add');
       label.classList.add('busy');
       fetch('/tools/sow/lines/' + id + '/photos', {method: 'POST', body: fd})
@@ -403,7 +416,7 @@
           line.remove(); wire(fresh); applyFilters();
         })
         .catch(function() { label.classList.remove('busy'); alert('Could not upload the photo - try again.'); });
-    });
+    }
     line.querySelectorAll('.sow-photo-del').forEach(function(b) {
       b.addEventListener('click', function() {
         var ph = b.closest('.sow-photo');
@@ -414,9 +427,8 @@
         });
       });
     });
-    // Drag only from the handle (the list's order is changed in "List").
+    // Drag only from the handle (in "By category", only inside its own category).
     var handle = line.querySelector('.sow-handle');
-    if (VIEW !== 'list') return;
     handle.addEventListener('mousedown', function() { line.draggable = true; });
     handle.addEventListener('mouseup', function() { line.draggable = false; });
     line.addEventListener('dragstart', function(e) { dragging = line; line.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); });
@@ -426,26 +438,53 @@
     });
   }
 
-  // ----- drag to reorder -----
+  // ----- drag to reorder items (within one list / one category) -----
   var dragging = null;
-  var mainList = document.querySelector('.sow-view-list .sow-list');
-  if (mainList) {
-    mainList.addEventListener('dragover', function(e) {
-      if (!dragging) return;
+  document.querySelectorAll('#lines .sow-list').forEach(function(list) {
+    list.addEventListener('dragover', function(e) {
+      if (!dragging || dragging.parentElement !== list) return;
       e.preventDefault();
-      var rows = mainList.querySelectorAll('.sow-line:not(.dragging):not([hidden])'), after = null;
+      var rows = list.querySelectorAll('.sow-line:not(.dragging):not([hidden])'), after = null;
       for (var i = 0; i < rows.length; i++) {
         var box = rows[i].getBoundingClientRect();
         if (e.clientY < box.top + box.height / 2) { after = rows[i]; break; }
       }
-      if (after) mainList.insertBefore(dragging, after); else mainList.appendChild(dragging);
+      if (after) list.insertBefore(dragging, after); else list.appendChild(dragging);
     });
-  }
+  });
   function saveOrder() {
-    if (!mainList) return;  // the order is set in "List"
-    var ids = Array.prototype.map.call(mainList.querySelectorAll('.sow-line:not([hidden])'), function(l) { return l.dataset.id; });
+    // The whole list in what's on screen now (in "By category" that's category by category).
+    var ids = Array.prototype.map.call(document.querySelectorAll('#lines .sow-line:not([hidden])'), function(l) { return l.dataset.id; });
     post('/tools/sow/' + SOW + '/order', {lines: ids}, true);
   }
+
+  // ----- "By category": drag a whole category up or down -----
+  var catSection = null;
+  document.querySelectorAll('.sow-cat-drag').forEach(function(grip) {
+    var section = grip.closest('.sow-cat-section');
+    grip.addEventListener('dragstart', function(e) { catSection = section; section.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cat'); });
+    grip.addEventListener('dragend', function() {
+      section.classList.remove('dragging');
+      if (!catSection) return;
+      catSection = null;
+      var ids = Array.prototype.map.call(document.querySelectorAll('.sow-cat-section[data-cat-id]'), function(s) { return s.dataset.catId; }).filter(Boolean);
+      post('/tools/sow/category-order', {ids: ids}, true).then(saveOrder);
+    });
+  });
+  document.querySelectorAll('.sow-cat-section').forEach(function(section) {
+    section.addEventListener('dragover', function(e) {
+      if (!catSection || catSection === section || !section.dataset.catId) return;
+      e.preventDefault();
+      var box = section.getBoundingClientRect();
+      section.parentElement.insertBefore(catSection, e.clientY < box.top + box.height / 2 ? section : section.nextSibling);
+    });
+  });
+  // A photo dropped next to an item (not on it) shouldn't open in the browser.
+  ['dragover', 'drop'].forEach(function(type) {
+    document.addEventListener(type, function(e) {
+      if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1) e.preventDefault();
+    });
+  });
 
   // ----- add a line -----
   document.querySelectorAll('.sow-add').forEach(function(form) {
