@@ -4,31 +4,68 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Scope of Work · {{ sow.title }}</title>
+  <title>{{ 'Quote · ' ~ quote.contractor_name if owner else 'Scope of Work' }} · {{ sow.title }}</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ STATIC_VERSION }}">
   <link rel="stylesheet" href="/static/style.css?v={{ STATIC_VERSION }}">
 </head>
-<body class="public-page sow-public">
-  {% if preview %}<div class="preview-bar">Preview - this is {{ quote.contractor_name }}'s page. Opening it from here isn't counted as them opening it.</div>{% endif %}
+{#
+  One page, three uses:
+  - the contractor, before sending: prices open for typing (edit mode);
+  - the contractor after sending: their quote as text, "Edit my quote" opens it again;
+  - Tal (owner=True, /tools/sow/quotes/<id>): the received quote, read only.
+#}
+{% set start_edit = not owner and not quote.submitted_at %}
+<body class="public-page sow-public {{ 'q-edit' if start_edit else 'q-view' }} {{ 'q-owner' if owner }}">
+  {% if owner %}
+  <div class="preview-bar"><a href="/tools/sow/{{ sow.id }}#quotes" style="color:#fff;">← Back to {{ sow.title }}</a> · {{ quote.contractor_name }}'s quote{% if quote.submitted_at %}, received {{ quote.submitted_at.strftime('%b %d, %Y') }}{% else %} - not sent yet{% endif %}</div>
+  {% elif preview %}<div class="preview-bar">Preview - this is {{ quote.contractor_name }}'s page. Opening it from here isn't counted as them opening it.</div>{% endif %}
   <main class="sow-public-main">
     <header class="sow-public-head">
       <div>
         <div class="sow-public-company">{{ SOW_COMPANY }}</div>
-        <div class="muted" style="font-size:13px;">Scope of work</div>
+        <div class="muted" style="font-size:13px;">{{ 'Quote' if owner else 'Scope of work' }}</div>
         <h1>{{ sow.title }}</h1>
-        <div class="muted" style="font-size:13px;">For {{ quote.contractor_name }}</div>
+        <div class="muted" style="font-size:13px;">{{ 'From' if owner else 'For' }} {{ quote.contractor_name }}</div>
       </div>
       <a class="btn secondary" href="/s/{{ token }}/pdf">Download PDF</a>
     </header>
 
+    {% if not owner %}
     {% if saved %}
-    <div class="sow-flash">✓ Thank you - your quote was sent. You can change it and send it again anytime.</div>
+    <div class="sow-flash">✓ Thank you - your quote was sent. You can edit it and send it again anytime.</div>
     {% elif quote.submitted_at %}
-    <div class="sow-flash muted-flash">You sent a quote on {{ quote.submitted_at.strftime('%b %d, %Y') }}. You can change it and send it again.</div>
+    <div class="sow-flash muted-flash">You sent this quote on {{ quote.submitted_at.strftime('%b %d, %Y') }}.</div>
+    {% endif %}
     {% endif %}
 
-    {% if sow.notes %}<div class="sow-public-notes">{{ sow.notes }}</div>{% endif %}
+    {% if sow.notes and not owner %}<div class="sow-public-notes">{{ sow.notes }}</div>{% endif %}
 
+    {# ----- the quote at a glance: per category, then the totals ----- #}
+    <section class="sow-q-summary">
+      <div class="sow-q-summary-head">
+        <h2>{{ 'Quote summary' if owner else 'Your quote' }}</h2>
+        {% if not owner and quote.submitted_at %}<button type="button" class="secondary small q-only-view" id="q-edit-btn">Edit my quote</button>{% endif %}
+      </div>
+      <table class="sow-q-table">
+        <tbody>
+          {% for cat, block in blocks %}
+          <tr class="q-sum-row" data-cat="{{ cat or '-' }}" title="Show only {{ cat or 'Other' }}">
+            <td><button type="button" class="q-sum-name">{{ cat or 'Other' }}</button> <span class="muted q-sum-count"></span></td>
+            <td class="num q-sum-val"></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="q-sub"><td>Need to fix</td><td class="num" id="t-must">$0</td></tr>
+          <tr class="q-sub"><td>Need to check</td><td class="num" id="t-opt">$0</td></tr>
+          <tr class="q-grand"><td>Total</td><td class="num" id="t-all">$0</td></tr>
+        </tfoot>
+      </table>
+      {% if quote.contractor_notes or not owner %}
+      <div class="q-notes-view q-only-view">{% if quote.contractor_notes %}<span class="muted">Notes:</span> {{ quote.contractor_notes }}{% endif %}</div>
+      {% endif %}
+      <p class="muted" style="font-size:12px; margin:8px 0 0;">Tap a category to see its items.</p>
+    </section>
 
     <div class="sow-public-filters">
       <div class="sow-filter-group" role="group" aria-label="Need to">
@@ -48,11 +85,12 @@
       {% set ns = namespace(n=0) %}
       {% for cat, block in blocks %}
       <section class="sow-public-cat-block" data-cat="{{ cat or '-' }}">
-      <h2 class="sow-public-group"><button type="button" class="sow-public-toggle" aria-expanded="true"><span class="sow-chevron">▾</span> {{ cat or 'Other' }} <span class="sow-public-count">{{ block|length }}</span></button></h2>
+      <h2 class="sow-public-group"><button type="button" class="sow-public-toggle" aria-expanded="true"><span class="sow-chevron">▾</span> {{ cat or 'Other' }} <span class="sow-public-count">{{ block|length }}</span><span class="q-cat-total"></span></button></h2>
       {% for line in block %}
       {% set ns.n = ns.n + 1 %}
       {% set p = prices.get(line.id) %}
-      <div class="sow-public-line" data-need="{{ 'fix' if line.must else 'check' }}">
+      {% set price = ('%g'|format(p.price|float)) if p and p.price is not none else '' %}
+      <div class="sow-public-line" data-need="{{ 'fix' if line.must else 'check' }}" data-cat="{{ cat or '-' }}" data-price="{{ price }}">
         <div class="sow-public-line-top">
           <span class="sow-public-num">{{ ns.n }}</span>
           <span class="sow-public-loc">{{ line.location or '' }}</span>
@@ -60,37 +98,49 @@
         </div>
         <div class="sow-public-work">{{ line.work }}</div>
         {% if line.photos %}<div class="sow-thumbs sow-public-thumbs" data-gallery>{% for ph in line.photos %}<a href="/s/{{ token }}/p/{{ ph.id }}"><img src="/s/{{ token }}/p/{{ ph.id }}" alt="Photo {{ loop.index }}" loading="lazy"></a>{% endfor %}</div>{% endif %}
-        <div class="sow-public-inputs">
+        <div class="q-line-view q-only-view">
+          <span class="q-price-text {{ 'q-none' if not price }}">{{ ('$' ~ '{:,.0f}'.format(p.price|float)) if price else 'No price' }}</span>
+          {% if p and p.note %}<span class="q-note-text">{{ p.note }}</span>{% endif %}
+        </div>
+        {% if not owner %}
+        <div class="sow-public-inputs q-only-edit">
           <label class="sow-price-field"><span>$</span><input type="text" name="price_{{ line.id }}" inputmode="decimal" placeholder="Price"
-                 value="{{ ('%g'|format(p.price|float)) if p and p.price is not none else '' }}" data-must="{{ '1' if line.must else '0' }}" aria-label="Price for line {{ ns.n }}"></label>
+                 value="{{ price }}" aria-label="Price for line {{ ns.n }}"></label>
           <input type="text" name="note_{{ line.id }}" class="sow-line-note" placeholder="Note (optional)" value="{{ p.note if p and p.note else '' }}" maxlength="500">
         </div>
+        {% endif %}
       </div>
       {% endfor %}
       </section>
       {% endfor %}
       <p class="muted sow-public-none" hidden>Nothing matches these filters.</p>
 
-      <label class="sow-public-notes-field">Notes for the owner (optional)
-        <textarea name="contractor_notes" rows="3" placeholder="e.g. Price includes materials. Can start in 2 weeks.">{{ quote.contractor_notes or '' }}</textarea>
-      </label>
-
-      <div class="sow-public-totals">
-        <div><span>Need to fix</span><strong id="t-must">$0</strong></div>
-        <div><span>Need to check</span><strong id="t-opt">$0</strong></div>
-        <div class="grand"><span>Total</span><strong id="t-all">$0</strong></div>
+      {% if not owner %}
+      <div class="q-only-edit">
+        <label class="sow-public-notes-field">Notes for the owner (optional)
+          <textarea name="contractor_notes" rows="3" placeholder="e.g. Price includes materials. Can start in 2 weeks.">{{ quote.contractor_notes or '' }}</textarea>
+        </label>
+        <div class="q-edit-actions">
+          <button type="submit" class="sow-public-submit">{{ 'Save & send updated quote' if quote.submitted_at else 'Send quote' }}</button>
+          {% if quote.submitted_at %}<button type="button" class="secondary" id="q-cancel-btn">Cancel</button>{% endif %}
+        </div>
       </div>
-      <button type="submit" class="sow-public-submit">{{ 'Send updated quote' if quote.submitted_at else 'Send quote' }}</button>
+      {% if quote.submitted_at %}<button type="button" class="sow-public-submit q-only-view" id="q-edit-btn2">Edit my quote</button>{% endif %}
+      {% endif %}
     </form>
   </main>
 <script src="/static/sow_gallery.js?v={{ STATIC_VERSION }}"></script>
 <script>
 (function() {
-  // Filters: need to fix / check, and category (only hides lines - every price is still sent).
   var need = '', cat = '';
+  function num(v) { v = String(v || '').replace(/[$,\s]/g, ''); var x = parseFloat(v); return isNaN(x) ? null : x; }
+  function money(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
+
+  // ----- filters: need to fix / check, and category (only hides lines - every price is still sent) -----
   function filter() {
     document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.classList.toggle('active', c.dataset.need === need); });
     document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.classList.toggle('active', c.dataset.cat === cat); });
+    document.querySelectorAll('.q-sum-row').forEach(function(r) { r.classList.toggle('picked', r.dataset.cat === cat); });
     var any = false;
     document.querySelectorAll('.sow-public-cat-block').forEach(function(b) {
       var inCat = !cat || b.dataset.cat === cat, shown = 0;
@@ -104,6 +154,13 @@
   }
   document.querySelectorAll('.filter-chip[data-need]').forEach(function(c) { c.addEventListener('click', function() { need = c.dataset.need; filter(); }); });
   document.querySelectorAll('.filter-chip[data-cat]').forEach(function(c) { c.addEventListener('click', function() { cat = c.dataset.cat; filter(); }); });
+  // A category in the summary: show only its items (tap again for all).
+  document.querySelectorAll('.q-sum-row').forEach(function(r) {
+    r.addEventListener('click', function() {
+      cat = cat === r.dataset.cat ? '' : r.dataset.cat; filter();
+      if (cat) document.getElementById('quote-form').scrollIntoView({behavior: 'smooth'});
+    });
+  });
   // Tap a category's name to fold it up or open it.
   document.querySelectorAll('.sow-public-toggle').forEach(function(b) {
     b.addEventListener('click', function() {
@@ -111,19 +168,51 @@
       block.classList.toggle('collapsed', on); b.setAttribute('aria-expanded', !on);
     });
   });
-})();
-(function() {
-  function n(v) { v = String(v || '').replace(/[$,\s]/g, ''); var x = parseFloat(v); return isNaN(x) ? 0 : x; }
-  function fmt(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
-  function total() {
-    var must = 0, opt = 0;
-    document.querySelectorAll('input[data-must]').forEach(function(i) { if (i.dataset.must === '1') must += n(i.value); else opt += n(i.value); });
-    document.getElementById('t-must').textContent = fmt(must);
-    document.getElementById('t-opt').textContent = fmt(opt);
-    document.getElementById('t-all').textContent = fmt(must + opt);
+
+  // ----- totals: per category and overall, from the prices typed (or sent) -----
+  function totals() {
+    var byCat = {}, priced = {}, count = {}, fix = 0, check = 0;
+    document.querySelectorAll('.sow-public-line').forEach(function(l) {
+      var input = l.querySelector('input[name^="price_"]');
+      var v = num(input ? input.value : l.dataset.price), c = l.dataset.cat;
+      count[c] = (count[c] || 0) + 1;
+      if (v === null) return;
+      byCat[c] = (byCat[c] || 0) + v; priced[c] = (priced[c] || 0) + 1;
+      if (l.dataset.need === 'fix') fix += v; else check += v;
+    });
+    document.querySelectorAll('.q-sum-row').forEach(function(r) {
+      var c = r.dataset.cat;
+      r.querySelector('.q-sum-val').textContent = money(byCat[c] || 0);
+      r.querySelector('.q-sum-count').textContent = (priced[c] || 0) + ' of ' + count[c] + ' priced';
+    });
+    document.querySelectorAll('.sow-public-cat-block').forEach(function(b) {
+      b.querySelector('.q-cat-total').textContent = byCat[b.dataset.cat] ? ' · ' + money(byCat[b.dataset.cat]) : '';
+    });
+    document.getElementById('t-must').textContent = money(fix);
+    document.getElementById('t-opt').textContent = money(check);
+    document.getElementById('t-all').textContent = money(fix + check);
   }
-  document.querySelectorAll('input[data-must]').forEach(function(i) { i.addEventListener('input', total); });
-  total();
+  document.querySelectorAll('input[name^="price_"]').forEach(function(i) { i.addEventListener('input', totals); });
+  totals();
+
+  // ----- the contractor's Edit / Cancel (after a quote was sent) -----
+  function setEdit(on) {
+    document.body.classList.toggle('q-edit', on);
+    document.body.classList.toggle('q-view', !on);
+  }
+  ['q-edit-btn', 'q-edit-btn2'].forEach(function(idName) {
+    var b = document.getElementById(idName);
+    if (b) b.addEventListener('click', function() { setEdit(true); var f = document.querySelector('.sow-public-line:not([hidden]) input[name^="price_"]'); if (f) f.focus(); });
+  });
+  var cancel = document.getElementById('q-cancel-btn');
+  if (cancel) cancel.addEventListener('click', function() {
+    document.querySelectorAll('#quote-form input, #quote-form textarea').forEach(function(i) { i.value = i.defaultValue; });
+    dirty = false; totals(); setEdit(false); window.scrollTo({top: 0, behavior: 'smooth'});
+  });
+  var form = document.getElementById('quote-form'), dirty = false;
+  form.addEventListener('input', function() { dirty = true; });
+  form.addEventListener('submit', function() { dirty = false; });
+  window.addEventListener('beforeunload', function(e) { if (dirty && document.body.classList.contains('q-edit')) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>
 </body>

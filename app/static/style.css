@@ -1291,3 +1291,30 @@ body.gal-lock { overflow: hidden; }
 .sow-compare tr.cmp-subtotal td:first-child { color: var(--navy); }
 .sow-compare tr[hidden] { display: none; }
 @media (max-width: 760px) { .sow-line, .sow-add { grid-template-columns: 22px 1fr 110px; } .sow-line .sow-cell, .sow-line .sow-work-cell { grid-column: 2 / 4; } }
+
+/* SOW quote page: summary per category, view/edit modes */
+.sow-q-summary { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+.sow-q-summary-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.sow-q-summary h2 { font-size: 17px; margin: 0; color: var(--navy); }
+.sow-q-table { width: 100%; border-collapse: collapse; }
+.sow-q-table td { padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.sow-q-table td.num { text-align: right; white-space: nowrap; font-weight: 600; }
+.q-sum-row { cursor: pointer; }
+.q-sum-row:hover td { background: var(--panel-soft); }
+.q-sum-row.picked td { background: #EEF5FD; }
+.q-sum-name { background: none; border: none; box-shadow: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
+.q-sum-count { font-size: 12px; }
+.sow-q-table tfoot td { border-bottom: none; }
+.sow-q-table tr.q-sub td { font-size: 13px; color: var(--muted); padding: 4px; }
+.sow-q-table tr.q-grand td { font-size: 17px; font-weight: 800; color: var(--navy); border-top: 2px solid var(--border-strong); padding-top: 9px; }
+.q-notes-view { font-size: 13px; margin-top: 8px; white-space: pre-wrap; }
+.q-cat-total { font-size: 14px; font-weight: 700; color: var(--navy); }
+.q-view .q-only-edit, .q-edit .q-only-view { display: none !important; }
+.q-line-view { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.q-price-text { font-size: 18px; font-weight: 800; color: var(--navy); }
+.q-price-text.q-none { font-size: 13px; font-weight: 500; color: var(--muted); }
+.q-note-text { font-size: 13px; color: var(--muted); }
+.q-edit-actions { display: flex; gap: 8px; align-items: stretch; }
+.q-edit-actions .sow-public-submit { flex: 1; }
+.sow-cmp-details { margin-top: 8px; }
+.sow-cmp-details summary { cursor: pointer; }

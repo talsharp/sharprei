@@ -170,6 +170,7 @@
         </td>
         <td>{% if q.submitted_at %}<strong>${{ "{:,.0f}".format(t.total) }}</strong> <span class="muted" style="font-size:12px;">{{ t.priced }}/{{ t.lines }} lines priced</span>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td style="white-space:nowrap;">
+          {% if q.submitted_at %}<a class="btn small" href="/tools/sow/quotes/{{ q.id }}">View quote</a>{% endif %}
           <button type="button" class="secondary small copy-link" data-url="{{ url }}">Copy link</button>
           <a class="btn secondary small" href="/s/{{ q.token }}?preview=1" target="_blank">See their page</a>
         </td>
@@ -188,7 +189,8 @@
 {% if submitted %}
 {% set cmp_blocks = sow_group_by_category(lines, category_order) %}
 <div class="card" id="compare">
-  <h3>Compare quotes</h3>
+  <h3>Compare contractors</h3>
+  <p class="muted" style="font-size:12px; margin:-6px 0 10px;">To see one contractor's quote on its own - totals per category, then each item's price - click <strong>View quote</strong> next to their name above.</p>
   <div class="sow-filters" id="cmp-filters">
     <div class="sow-filter-group" role="group" aria-label="Category">
       <span class="muted">Category:</span>
@@ -216,7 +218,8 @@
   </table>
   </div>
 
-  <h4 class="sow-cmp-title">Item by item</h4>
+  <details class="sow-cmp-details">
+  <summary class="sow-cmp-title">Item by item - every price side by side</summary>
   <div style="overflow-x:auto;">
   <table class="sow-compare" id="cmp-items">
     <thead>
@@ -257,6 +260,7 @@
     </tfoot>
   </table>
   </div>
+  </details>
   <p class="muted" style="font-size:12px; margin:8px 0 0;">Totals add up the prices each contractor gave for what's shown. Click a category (above or in the table) to see only its items and its total. Green = the lowest price for that item. Hover a price with • to see the contractor's note.</p>
 </div>
 <script>
@@ -307,10 +311,11 @@
     document.getElementById('cmp-total-label').textContent = label + (cneed ? ' (' + (cneed === 'fix' ? 'need to fix' : 'need to check') + ')' : '');
     document.getElementById('cmp-summary-title').textContent = 'Totals by category' + (cneed ? ' - ' + (cneed === 'fix' ? 'need to fix' : 'need to check') + ' only' : '');
   }
-  document.querySelectorAll('.filter-chip[data-ccat]').forEach(function(c) { c.addEventListener('click', function() { ccat = c.dataset.ccat; calc(); }); });
+  function openItems() { var d = document.querySelector('.sow-cmp-details'); if (d && ccat) d.open = true; }
+  document.querySelectorAll('.filter-chip[data-ccat]').forEach(function(c) { c.addEventListener('click', function() { ccat = c.dataset.ccat; calc(); openItems(); }); });
   document.querySelectorAll('.filter-chip[data-cneed]').forEach(function(c) { c.addEventListener('click', function() { cneed = c.dataset.cneed; calc(); }); });
   document.querySelectorAll('tr.cmp-sum-row').forEach(function(tr) {
-    tr.addEventListener('click', function(e) { e.preventDefault(); ccat = ccat === tr.dataset.ccat ? '' : tr.dataset.ccat; calc(); });
+    tr.addEventListener('click', function(e) { e.preventDefault(); ccat = ccat === tr.dataset.ccat ? '' : tr.dataset.ccat; calc(); openItems(); });
   });
   calc();
 })();

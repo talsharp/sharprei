@@ -450,6 +450,19 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             db.commit()
         return RedirectResponse(f"/tools/sow/{sow_id}#quotes", status_code=303)
 
+    @router.get("/tools/sow/quotes/{quote_id}")
+    def quote_view(request: Request, quote_id: int, db: Session = Depends(get_db)):
+        """A received quote, laid out like the contractor's page: totals per category, then the items."""
+        quote = db.get(SowQuote, quote_id)
+        if not quote:
+            return RedirectResponse("/tools/sow", status_code=303)
+        lines = quote_lines(quote.sow, quote)
+        return templates.TemplateResponse("sow_public.html", {
+            "request": request, "quote": quote, "sow": quote.sow, "prices": quote.price_map(), "lines": lines,
+            "blocks": group_by_category(lines, [c.name for c in _categories(db)]), "owner": True,
+            "preview": False, "saved": False, "token": quote.token,
+        })
+
     @router.post("/tools/sow/quotes/{quote_id}/delete")
     def quote_delete(quote_id: int, db: Session = Depends(get_db)):
         quote = db.get(SowQuote, quote_id)
@@ -476,7 +489,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         lines = quote_lines(quote.sow, quote)
         return templates.TemplateResponse("sow_public.html", {
             "request": request, "quote": quote, "sow": quote.sow, "prices": quote.price_map(),
-            "lines": lines, "blocks": group_by_category(lines, [c.name for c in _categories(db)]),
+            "lines": lines, "blocks": group_by_category(lines, [c.name for c in _categories(db)]), "owner": False,
             "preview": bool(preview), "saved": bool(saved), "token": token,
         })
 
