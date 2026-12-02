@@ -1,6 +1,10 @@
 <div class="sow-line {{ 'is-optional' if not line.must }}" data-id="{{ line.id }}" data-need="{{ 'fix' if line.must else 'check' }}" data-cat="{{ line.category or '-' }}"
      data-priority="{{ line.inspection_priority or '' }}" data-page="{{ line.inspection_page or '' }}">
-  <span class="sow-handle" title="Drag to reorder or move to another section">⋮⋮</span>
+  <span class="sow-move">
+    <button type="button" class="sow-up" title="Move up" aria-label="Move up">▲</button>
+    <span class="sow-handle" title="Drag to move">⋮⋮</span>
+    <button type="button" class="sow-down" title="Move down" aria-label="Move down">▼</button>
+  </span>
   <input type="text" class="sow-location" value="{{ line.location }}" maxlength="120" placeholder="Location" list="sow-locations" aria-label="Location">
   <select class="sow-category cat-select" aria-label="Category">
     <option value="">- No category -</option>

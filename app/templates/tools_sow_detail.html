@@ -48,6 +48,12 @@
 <div class="card sow-view-{{ view }}" id="lines">
   <div class="card-head-row">
     <h3>Work list <span class="muted" style="font-weight:400; font-size:13px;" id="sow-count"></span></h3>
+    {% if view == 'category' %}
+    <div class="sow-collapse-all">
+      <button type="button" class="secondary small" id="collapse-all">Collapse all</button>
+      <button type="button" class="secondary small" id="expand-all">Expand all</button>
+    </div>
+    {% endif %}
     <div class="view-toggle" role="tablist" aria-label="Show as">
       <a role="tab" class="{{ 'active' if view == 'list' }}" href="?view=list#lines" data-view="list">List</a>
       <a role="tab" class="{{ 'active' if view == 'category' }}" href="?view=category#lines" data-view="category">By category</a>
@@ -79,7 +85,7 @@
   <section class="sow-section sow-cat-section" data-cat="{{ cat or '-' }}" data-cat-id="{{ match[0].id if match else '' }}">
     <div class="sow-section-head sow-cat-head">
       {% if match %}<span class="sow-cat-drag" draggable="true" title="Drag to move this whole category up or down">⋮⋮</span>{% endif %}
-      <strong>{{ cat or 'No category yet' }}</strong>
+      <button type="button" class="sow-cat-toggle" aria-expanded="true" title="Show / hide this category's items"><span class="sow-chevron">▾</span> <strong>{{ cat or 'No category yet' }}</strong></button>
       <span class="muted sow-section-count"></span>
     </div>
     <div class="sow-list">
@@ -89,7 +95,7 @@
   {% else %}
   <p class="muted">No lines yet - add them in "List".</p>
   {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Drag a category by its ⋮⋮ to move it up or down (e.g. Electrical first, then Plumbing), and drag items by ⋮⋮ to order them inside their category. The contractor's page, the PDF and the comparison use this order. A line whose category you change moves to its new group. Drop photos from your computer onto any item to add them.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Click a category's name to collapse or open it. Drag a category by its ⋮⋮ to move it up or down (e.g. Electrical first, then Plumbing). Order the items inside a category by priority with ▲ ▼, or drag them by ⋮⋮. The contractor's page, the PDF and the comparison use this order. A line whose category you change moves to its new group. Drop photos from your computer onto any item to add them.</p>
   {% else %}
   <section class="sow-section">
     <div class="sow-list">
@@ -104,7 +110,7 @@
       <button type="submit" class="small">Add</button>
     </form>
   </section>
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Drag a line by ⋮⋮ to change the order. Location is free text. Drop photos from your computer onto any item to add them.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Move a line with ▲ ▼ or drag it by ⋮⋮. Location is free text. Drop photos from your computer onto any item to add them.</p>
   {% endif %}
   <p class="muted sow-filter-empty" hidden>Nothing matches these filters.</p>
 
@@ -427,6 +433,18 @@
         });
       });
     });
+    // ▲ ▼: one step up or down inside its own list / category.
+    function step(dir) {
+      var sib = line;
+      do { sib = dir < 0 ? sib.previousElementSibling : sib.nextElementSibling; }
+      while (sib && (sib.hidden || sib.classList.contains('filtered-out')));
+      if (!sib) return;
+      sib.parentElement.insertBefore(line, dir < 0 ? sib : sib.nextSibling);
+      line.classList.remove('just-moved'); void line.offsetWidth; line.classList.add('just-moved');
+      saveOrder();
+    }
+    line.querySelector('.sow-up').addEventListener('click', function() { step(-1); });
+    line.querySelector('.sow-down').addEventListener('click', function() { step(1); });
     // Drag only from the handle (in "By category", only inside its own category).
     var handle = line.querySelector('.sow-handle');
     handle.addEventListener('mousedown', function() { line.draggable = true; });
@@ -479,6 +497,27 @@
       section.parentElement.insertBefore(catSection, e.clientY < box.top + box.height / 2 ? section : section.nextSibling);
     });
   });
+  // ----- "By category": collapse / open categories (remembered on this computer) -----
+  var COLL = 'sow.collapsed.' + SOW, collapsed = {};
+  try { collapsed = JSON.parse(localStorage.getItem(COLL) || '{}'); } catch (e) {}
+  function setCollapsed(section, on) {
+    section.classList.toggle('collapsed', on);
+    var b = section.querySelector('.sow-cat-toggle'); if (b) b.setAttribute('aria-expanded', !on);
+    collapsed[section.dataset.cat] = on;
+  }
+  function saveCollapsed() { try { localStorage.setItem(COLL, JSON.stringify(collapsed)); } catch (e) {} }
+  document.querySelectorAll('.sow-cat-section').forEach(function(s) {
+    setCollapsed(s, !!collapsed[s.dataset.cat]);
+    s.querySelector('.sow-cat-toggle').addEventListener('click', function() { setCollapsed(s, !s.classList.contains('collapsed')); saveCollapsed(); });
+  });
+  ['collapse-all', 'expand-all'].forEach(function(idName) {
+    var b = document.getElementById(idName); if (!b) return;
+    b.addEventListener('click', function() {
+      document.querySelectorAll('.sow-cat-section').forEach(function(s) { setCollapsed(s, idName === 'collapse-all'); });
+      saveCollapsed();
+    });
+  });
+
   // A photo dropped next to an item (not on it) shouldn't open in the browser.
   ['dragover', 'drop'].forEach(function(type) {
     document.addEventListener(type, function(e) {
