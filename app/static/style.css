@@ -1268,3 +1268,26 @@ body.gal-lock { overflow: hidden; }
 .sow-public-count { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; }
 .sow-public-cat-block.collapsed .sow-public-line { display: none; }
 @media (max-width: 760px) { .sow-line, .sow-add { grid-template-columns: 26px 1fr 30px; } }
+
+/* SOW: Edit / Save items, compare totals */
+.sow-columns, .sow-line, .sow-add { grid-template-columns: 22px minmax(100px, 150px) minmax(100px, 140px) 1fr 130px 124px; }
+.sow-line .v-edit { display: none; }
+.sow-line.editing .v-edit { display: initial; }
+.sow-line.editing textarea.v-edit, .sow-line.editing select.v-edit, .sow-line.editing input.v-edit { display: block; width: 100%; }
+.sow-line.editing .v-view { display: none; }
+.sow-line.editing { background: #FFFBEA; box-shadow: inset 3px 0 0 #E0B43A; }
+.sow-cell { min-width: 0; padding-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
+.sow-line.editing .sow-cell { padding-top: 0; }
+.sow-v-cat { color: var(--accent); font-weight: 600; font-size: 12px; }
+.sow-v-work { font-size: 13px; line-height: 1.45; padding-top: 5px; white-space: pre-wrap; }
+.sow-line-actions { display: flex; justify-content: flex-end; padding-top: 2px; }
+.sow-line-actions > span { display: inline-flex; gap: 4px; align-items: center; }
+.sow-line.editing .sow-line-actions > span.v-edit { display: inline-flex; }
+.sow-cmp-title { margin: 14px 0 6px; font-size: 14px; color: var(--navy); }
+.sow-cmp-summary tr.cmp-sum-row { cursor: pointer; }
+.sow-cmp-summary tr.cmp-sum-row:hover td { background: var(--panel-soft); }
+.sow-cmp-summary tr.cmp-sum-row.picked td { background: #EEF5FD; font-weight: 700; }
+.sow-compare tr.cmp-subtotal td { font-weight: 700; background: var(--panel-soft); text-align: right; }
+.sow-compare tr.cmp-subtotal td:first-child { color: var(--navy); }
+.sow-compare tr[hidden] { display: none; }
+@media (max-width: 760px) { .sow-line, .sow-add { grid-template-columns: 22px 1fr 110px; } .sow-line .sow-cell, .sow-line .sow-work-cell { grid-column: 2 / 4; } }

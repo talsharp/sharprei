@@ -1,28 +1,37 @@
 <div class="sow-line {{ 'is-optional' if not line.must }}" data-id="{{ line.id }}" data-need="{{ 'fix' if line.must else 'check' }}" data-cat="{{ line.category or '-' }}"
      data-priority="{{ line.inspection_priority or '' }}" data-page="{{ line.inspection_page or '' }}">
-  <span class="sow-move">
-    <button type="button" class="sow-up" title="Move up" aria-label="Move up">▲</button>
-    <span class="sow-handle" title="Drag to move">⋮⋮</span>
-    <button type="button" class="sow-down" title="Move down" aria-label="Move down">▼</button>
-  </span>
-  <input type="text" class="sow-location" value="{{ line.location }}" maxlength="120" placeholder="Location" list="sow-locations" aria-label="Location">
-  <select class="sow-category cat-select" aria-label="Category">
-    <option value="">- No category -</option>
-    {% for c in categories %}<option value="{{ c.name }}" {{ 'selected' if c.name == line.category }}>{{ c.name }}</option>{% endfor %}
-    {% if line.category and line.category not in categories|map(attribute='name')|list %}<option value="{{ line.category }}" selected>{{ line.category }}</option>{% endif %}
-    <option value="__new__">+ New category…</option>
-  </select>
+  <span class="sow-handle" title="Drag to move">⋮⋮</span>
+  <div class="sow-cell">
+    <span class="v-view">{{ line.location or '—' }}</span>
+    <input type="text" class="v-edit sow-location" value="{{ line.location }}" maxlength="120" placeholder="Location" list="sow-locations" aria-label="Location">
+  </div>
+  <div class="sow-cell">
+    <span class="v-view sow-v-cat">{{ line.category or '—' }}</span>
+    <select class="v-edit sow-category cat-select" aria-label="Category">
+      <option value="">- No category -</option>
+      {% for c in categories %}<option value="{{ c.name }}" {{ 'selected' if c.name == line.category }}>{{ c.name }}</option>{% endfor %}
+      {% if line.category and line.category not in categories|map(attribute='name')|list %}<option value="{{ line.category }}" selected>{{ line.category }}</option>{% endif %}
+      <option value="__new__">+ New category…</option>
+    </select>
+  </div>
   <div class="sow-work-cell">
-    <textarea class="sow-work" rows="1" aria-label="Work to be done">{{ line.work }}</textarea>
+    <div class="v-view sow-v-work">{{ line.work }}</div>
+    <textarea class="v-edit sow-work" rows="2" aria-label="Work to be done">{{ line.work }}</textarea>
     <div class="sow-photos" data-gallery>
       {% for ph in line.photos %}<span class="sow-photo" data-id="{{ ph.id }}"><a href="/tools/sow/photos/{{ ph.id }}" target="_blank"><img src="/tools/sow/photos/{{ ph.id }}" alt="Photo" loading="lazy"></a><button type="button" class="sow-photo-del" title="Remove this photo">×</button></span>{% endfor %}
-      <label class="sow-photo-add" title="Add photos (optional)">+ Photo<input type="file" accept="image/*" multiple hidden></label>
+      <label class="sow-photo-add" title="Add photos (optional) - or drop them on this item">+ Photo<input type="file" accept="image/*" multiple hidden></label>
     </div>
     {% if line.inspection_priority %}<span class="sow-from-report sow-from-{{ line.inspection_priority }}" title="From the inspection report{{ ', page ' ~ line.inspection_page if line.inspection_page }} - inspector marked it {{ 'top priority (red)' if line.inspection_priority == 'red' else 'lower priority (blue)' }}">Inspection{{ ' p.' ~ line.inspection_page if line.inspection_page }}</span>{% endif %}
   </div>
-  <div class="sow-must-toggle" role="group" aria-label="Need to fix or need to check">
-    <button type="button" data-must="1" class="{{ 'on' if line.must }}">Need to fix</button>
-    <button type="button" data-must="0" class="{{ 'on' if not line.must }}">Need to check</button>
+  <div class="sow-cell">
+    <span class="v-view sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Need to fix' if line.must else 'Need to check' }}</span>
+    <select class="v-edit sow-must" aria-label="Need to fix or need to check">
+      <option value="1" {{ 'selected' if line.must }}>Need to fix</option>
+      <option value="0" {{ 'selected' if not line.must }}>Need to check</option>
+    </select>
   </div>
-  <button type="button" class="sow-delete" title="Delete this line">×</button>
+  <div class="sow-line-actions">
+    <span class="v-view"><button type="button" class="secondary small sow-edit">Edit</button><button type="button" class="sow-delete" title="Delete this item">×</button></span>
+    <span class="v-edit"><button type="button" class="small sow-save">Save</button><button type="button" class="secondary small sow-cancel">Cancel</button></span>
+  </div>
 </div>

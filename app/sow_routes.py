@@ -225,7 +225,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if "must" in form:
             line.must = form["must"] == "1"
         db.commit()
-        return Response(status_code=204)
+        db.refresh(line)
+        return _line_row(request, db, line)
 
     @router.post("/tools/sow/lines/{line_id}/delete")
     def line_delete(line_id: int, db: Session = Depends(get_db)):

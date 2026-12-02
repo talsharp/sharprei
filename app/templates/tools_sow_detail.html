@@ -95,7 +95,7 @@
   {% else %}
   <p class="muted">No lines yet - add them in "List".</p>
   {% endfor %}
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Click a category's name to collapse or open it. Drag a category by its ⋮⋮ to move it up or down (e.g. Electrical first, then Plumbing). Order the items inside a category by priority with ▲ ▼, or drag them by ⋮⋮. The contractor's page, the PDF and the comparison use this order. A line whose category you change moves to its new group. Drop photos from your computer onto any item to add them.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Click a category's name to collapse or open it. Drag a category by its ⋮⋮ to move it up or down (e.g. Electrical first, then Plumbing). Order the items inside a category by priority by dragging them by ⋮⋮. Click Edit on an item to change it, then Save. The contractor's page, the PDF and the comparison use this order. A line whose category you change moves to its new group. Drop photos from your computer onto any item to add them.</p>
   {% else %}
   <section class="sow-section">
     <div class="sow-list">
@@ -110,7 +110,7 @@
       <button type="submit" class="small">Add</button>
     </form>
   </section>
-  <p class="muted" style="font-size:12px; margin:10px 0 0;">Everything saves as you type. Move a line with ▲ ▼ or drag it by ⋮⋮. Location is free text. Drop photos from your computer onto any item to add them.</p>
+  <p class="muted" style="font-size:12px; margin:10px 0 0;">Click Edit on an item to change it, then Save. Drag an item by ⋮⋮ to change the order. Location is free text. Drop photos from your computer onto any item to add them.</p>
   {% endif %}
   <p class="muted sow-filter-empty" hidden>Nothing matches these filters.</p>
 
@@ -186,49 +186,135 @@
 </div>
 
 {% if submitted %}
+{% set cmp_blocks = sow_group_by_category(lines, category_order) %}
 <div class="card" id="compare">
   <h3>Compare quotes</h3>
+  <div class="sow-filters" id="cmp-filters">
+    <div class="sow-filter-group" role="group" aria-label="Category">
+      <span class="muted">Category:</span>
+      <button type="button" class="filter-chip active" data-ccat="">All</button>
+      {% for cat, cat_lines in cmp_blocks %}<button type="button" class="filter-chip" data-ccat="{{ cat or '-' }}">{{ cat or 'Other' }}</button>{% endfor %}
+    </div>
+    <div class="sow-filter-group" role="group" aria-label="Need to">
+      <span class="muted">Show:</span>
+      <button type="button" class="filter-chip active" data-cneed="">All</button>
+      <button type="button" class="filter-chip" data-cneed="fix">Need to fix</button>
+      <button type="button" class="filter-chip" data-cneed="check">Need to check</button>
+    </div>
+  </div>
+
+  <h4 class="sow-cmp-title" id="cmp-summary-title">Totals by category</h4>
   <div style="overflow-x:auto;">
-  <table class="sow-compare">
+  <table class="sow-compare sow-cmp-summary">
+    <thead><tr><th>Category</th>{% for q in submitted %}<th class="num">{{ q.contractor_name }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for cat, cat_lines in cmp_blocks %}
+      <tr class="cmp-sum-row" data-ccat="{{ cat or '-' }}" title="Show only {{ cat or 'Other' }}"><td><a href="#compare" class="zip-link">{{ cat or 'Other' }}</a> <span class="muted cmp-sum-count"></span></td>{% for q in submitted %}<td class="num" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr class="sow-total"><td>Total</td>{% for q in submitted %}<td class="num cmp-sum-total" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr></tfoot>
+  </table>
+  </div>
+
+  <h4 class="sow-cmp-title">Item by item</h4>
+  <div style="overflow-x:auto;">
+  <table class="sow-compare" id="cmp-items">
     <thead>
       <tr><th>#</th><th>Location</th><th>Work</th><th></th>{% for q in submitted %}<th class="num">{{ q.contractor_name }}</th>{% endfor %}</tr>
     </thead>
     <tbody>
       {% set ns = namespace(n=0) %}
-      {% for cat, cat_lines in sow_group_by_category(lines, category_order) %}
-      <tr class="sow-compare-group"><td colspan="{{ 4 + submitted|length }}">{{ cat or 'Other' }}</td></tr>
+      {% for cat, cat_lines in cmp_blocks %}
+      <tr class="sow-compare-group" data-ccat="{{ cat or '-' }}"><td colspan="{{ 4 + submitted|length }}">{{ cat or 'Other' }}</td></tr>
       {% for line in cat_lines %}
       {% set ns.n = ns.n + 1 %}
       {% set row_prices = [] %}
-      {% for q in submitted %}{% set p = q.price_map().get(line.id) %}{% if p and p.price is not none %}{% set _ = row_prices.append(p.price|float) %}{% endif %}{% endfor %}
+      {% for q in submitted %}{% set p = q.price_map().get(line.id) %}{% if p and p.price is not none and q.covers(line) %}{% set _ = row_prices.append(p.price|float) %}{% endif %}{% endfor %}
       {% set low = row_prices|min if row_prices|length > 1 else none %}
-      <tr>
+      <tr class="cmp-item" data-ccat="{{ cat or '-' }}" data-cneed="{{ 'fix' if line.must else 'check' }}">
         <td class="muted">{{ ns.n }}</td>
-        <td>{{ line.location }}{% if line.category %}<div class="muted" style="font-size:11px;">{{ line.category }}</div>{% endif %}</td>
+        <td>{{ line.location }}</td>
         <td class="sow-compare-work">{{ line.work }}</td>
         <td><span class="sow-pill {{ 'must' if line.must else 'optional' }}">{{ 'Need to fix' if line.must else 'Need to check' }}</span></td>
         {% for q in submitted %}
         {% set p = q.price_map().get(line.id) %}
-        <td class="num {{ 'sow-low' if p and p.price is not none and low is not none and p.price|float == low }}" {% if p and p.note %}title="{{ p.note }}"{% endif %}>
+        {% set v = p.price|float if p and p.price is not none and q.covers(line) else '' %}
+        <td class="num {{ 'sow-low' if v != '' and low is not none and v == low }}" data-q="{{ loop.index0 }}" data-v="{{ v }}" data-a="{{ '1' if q.covers(line) else '' }}" {% if p and p.note %}title="{{ p.note }}"{% endif %}>
           {% if not q.covers(line) %}<span class="muted" style="font-size:11px;">not asked</span>
-          {% elif p and p.price is not none %}${{ "{:,.0f}".format(p.price|float) }}{% else %}<span class="muted">—</span>{% endif %}{% if p and p.note %} <span class="sow-note-dot" aria-label="Has a note">•</span>{% endif %}
+          {% elif v != '' %}${{ "{:,.0f}".format(v) }}{% else %}<span class="muted">—</span>{% endif %}{% if p and p.note %} <span class="sow-note-dot" aria-label="Has a note">•</span>{% endif %}
         </td>
         {% endfor %}
       </tr>
       {% endfor %}
+      <tr class="cmp-subtotal" data-ccat="{{ cat or '-' }}"><td colspan="4">{{ cat or 'Other' }} total</td>{% for q in submitted %}<td class="num" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr>
       {% endfor %}
     </tbody>
     <tfoot>
-      {% for key, label in [('must', 'Need to fix'), ('optional', 'Need to check'), ('total', 'Total')] %}
-      <tr class="{{ 'sow-total' if key == 'total' }}"><td colspan="4" style="text-align:right;">{{ label }}</td>
-        {% for q in submitted %}{% set t = sow_totals(sow, q) %}<td class="num">${{ "{:,.0f}".format(t[key]) }}</td>{% endfor %}</tr>
-      {% endfor %}
+      <tr><td colspan="4" style="text-align:right;">Need to fix</td>{% for q in submitted %}<td class="num" data-foot="fix" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr>
+      <tr><td colspan="4" style="text-align:right;">Need to check</td>{% for q in submitted %}<td class="num" data-foot="check" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr>
+      <tr class="sow-total"><td colspan="4" style="text-align:right;" id="cmp-total-label">Total</td>{% for q in submitted %}<td class="num" data-foot="all" data-q="{{ loop.index0 }}"></td>{% endfor %}</tr>
       <tr><td colspan="4" style="text-align:right;" class="muted">Contractor notes</td>{% for q in submitted %}<td class="muted" style="font-size:12px; max-width:220px;">{{ q.contractor_notes or '' }}</td>{% endfor %}</tr>
     </tfoot>
   </table>
   </div>
-  <p class="muted" style="font-size:12px; margin:8px 0 0;">Green = the lowest price for that line. Hover a price with • to see the contractor's note. "Need to check" items are totaled separately, so you can decide which to do.</p>
+  <p class="muted" style="font-size:12px; margin:8px 0 0;">Totals add up the prices each contractor gave for what's shown. Click a category (above or in the table) to see only its items and its total. Green = the lowest price for that item. Hover a price with • to see the contractor's note.</p>
 </div>
+<script>
+(function() {
+  var N = {{ submitted|length }}, ccat = '', cneed = '';
+  function money(v) { return '$' + Math.round(v).toLocaleString('en-US'); }
+  function calc() {
+    document.querySelectorAll('[data-ccat]').forEach(function(el) {
+      if (el.classList.contains('filter-chip')) el.classList.toggle('active', el.dataset.ccat === ccat);
+    });
+    document.querySelectorAll('.filter-chip[data-cneed]').forEach(function(c) { c.classList.toggle('active', c.dataset.cneed === cneed); });
+    var foot = {fix: [], check: [], all: []}, byCat = {}, counts = {}, asked = {};
+    for (var i = 0; i < N; i++) { foot.fix[i] = 0; foot.check[i] = 0; foot.all[i] = 0; }
+    document.querySelectorAll('#cmp-items tr.cmp-item').forEach(function(tr) {
+      var c = tr.dataset.ccat, needOk = !cneed || tr.dataset.cneed === cneed, show = needOk && (!ccat || c === ccat);
+      tr.hidden = !show;
+      if (!needOk) return;
+      byCat[c] = byCat[c] || Array(N).fill(0); counts[c] = (counts[c] || 0) + 1;
+      asked[c] = asked[c] || Array(N).fill(false);
+      tr.querySelectorAll('td[data-q]').forEach(function(td) {
+        var q = +td.dataset.q;
+        if (td.dataset.a) asked[c][q] = true;
+        var v = parseFloat(td.dataset.v); if (isNaN(v)) return;
+        byCat[c][q] += v;
+        if (!ccat || c === ccat) { foot[tr.dataset.cneed][q] += v; foot.all[q] += v; }
+      });
+    });
+    document.querySelectorAll('#cmp-items tr.sow-compare-group, #cmp-items tr.cmp-subtotal').forEach(function(tr) {
+      var c = tr.dataset.ccat; tr.hidden = !counts[c] || (ccat && c !== ccat);
+      if (tr.classList.contains('cmp-subtotal')) tr.querySelectorAll('td[data-q]').forEach(function(td) {
+        var q = +td.dataset.q; td.textContent = (asked[c] || [])[q] ? money((byCat[c] || [])[q] || 0) : '—';
+      });
+    });
+    document.querySelectorAll('td[data-foot]').forEach(function(td) { td.textContent = money(foot[td.dataset.foot][+td.dataset.q]); });
+    var totals = Array(N).fill(0);
+    document.querySelectorAll('tr.cmp-sum-row').forEach(function(tr) {
+      var c = tr.dataset.ccat; tr.hidden = !counts[c]; tr.classList.toggle('picked', ccat === c);
+      tr.querySelector('.cmp-sum-count').textContent = counts[c] ? '(' + counts[c] + ')' : '';
+      tr.querySelectorAll('td[data-q]').forEach(function(td) {
+        var q = +td.dataset.q, v = (byCat[c] || [])[q] || 0;
+        td.textContent = (asked[c] || [])[q] ? money(v) : '—';
+        td.classList.toggle('muted', !(asked[c] || [])[q]);
+        if (!ccat || c === ccat) totals[+td.dataset.q] += v;
+      });
+    });
+    document.querySelectorAll('.cmp-sum-total').forEach(function(td) { td.textContent = money(totals[+td.dataset.q]); });
+    var label = ccat ? (ccat === '-' ? 'Other' : ccat) + ' total' : 'Total';
+    document.getElementById('cmp-total-label').textContent = label + (cneed ? ' (' + (cneed === 'fix' ? 'need to fix' : 'need to check') + ')' : '');
+    document.getElementById('cmp-summary-title').textContent = 'Totals by category' + (cneed ? ' - ' + (cneed === 'fix' ? 'need to fix' : 'need to check') + ' only' : '');
+  }
+  document.querySelectorAll('.filter-chip[data-ccat]').forEach(function(c) { c.addEventListener('click', function() { ccat = c.dataset.ccat; calc(); }); });
+  document.querySelectorAll('.filter-chip[data-cneed]').forEach(function(c) { c.addEventListener('click', function() { cneed = c.dataset.cneed; calc(); }); });
+  document.querySelectorAll('tr.cmp-sum-row').forEach(function(tr) {
+    tr.addEventListener('click', function(e) { e.preventDefault(); ccat = ccat === tr.dataset.ccat ? '' : tr.dataset.ccat; calc(); });
+  });
+  calc();
+})();
+</script>
 {% endif %}
 
 <script src="/static/sow_gallery.js?v={{ STATIC_VERSION }}"></script>
@@ -345,50 +431,60 @@
     });
   }
 
-  // ----- one line -----
+  // ----- one line: Edit -> change -> Save / Cancel -----
+  function editing() { return document.querySelectorAll('.sow-line.editing').length > 0; }
+  window.addEventListener('beforeunload', function(e) { if (editing()) { e.preventDefault(); e.returnValue = ''; } });
+  function replaceLine(line, html) {
+    line.insertAdjacentHTML('afterend', html);
+    var fresh = line.nextElementSibling;
+    line.remove(); wire(fresh); applyFilters();
+    return fresh;
+  }
   function wire(line) {
     var id = line.dataset.id;
-    var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work'), cat = line.querySelector('.sow-category');
-    grow(work);
+    var loc = line.querySelector('.sow-location'), work = line.querySelector('.sow-work'),
+        cat = line.querySelector('.sow-category'), must = line.querySelector('.sow-must');
     cat.dataset.prev = cat.value;
-    cat.addEventListener('change', function() {
-      pickCategory(cat, function(value) {
-        post('/tools/sow/lines/' + id, {category: value}).then(function() {
-          line.dataset.cat = value || '-';
-          if (VIEW === 'category') location.reload(); else applyFilters();
-        });
-      });
-    });
+    cat.addEventListener('change', function() { pickCategory(cat, function() {}); });
     work.addEventListener('input', function() { grow(work); });
-    loc.addEventListener('change', function() { post('/tools/sow/lines/' + id, {location: loc.value}); });
-    work.addEventListener('change', function() {
-      if (!work.value.trim()) { work.value = work.defaultValue; grow(work); return; }
-      work.defaultValue = work.value;
-      post('/tools/sow/lines/' + id, {work: work.value});
+    line.querySelector('.sow-edit').addEventListener('click', function() {
+      line.classList.add('editing'); grow(work); work.focus();
     });
-    line.querySelectorAll('.sow-must-toggle button').forEach(function(b) {
-      b.addEventListener('click', function() {
-        post('/tools/sow/lines/' + id, {must: b.dataset.must}).then(function() {
-          line.querySelectorAll('.sow-must-toggle button').forEach(function(x) { x.classList.toggle('on', x === b); });
-          line.classList.toggle('is-optional', b.dataset.must === '0');
-          line.dataset.need = b.dataset.must === '1' ? 'fix' : 'check';
-          applyFilters();
+    function cancel() {
+      loc.value = loc.defaultValue; work.value = work.defaultValue;
+      Array.prototype.forEach.call(cat.options, function(o) { o.selected = o.defaultSelected; });
+      Array.prototype.forEach.call(must.options, function(o) { o.selected = o.defaultSelected; });
+      line.classList.remove('editing');
+    }
+    line.querySelector('.sow-cancel').addEventListener('click', cancel);
+    line.querySelector('.sow-save').addEventListener('click', function() {
+      if (!work.value.trim()) { work.focus(); return; }
+      var oldCat = line.dataset.cat;
+      post('/tools/sow/lines/' + id, {location: loc.value, category: cat.value === '__new__' ? '' : cat.value,
+                                      work: work.value, must: must.value})
+        .then(function(r) { return r.text(); })
+        .then(function(html) {
+          var fresh = replaceLine(line, html);
+          if (VIEW === 'category' && fresh.dataset.cat !== oldCat) location.reload();
         });
-      });
+    });
+    line.addEventListener('keydown', function(e) {
+      if (!line.classList.contains('editing')) return;
+      if (e.key === 'Escape') cancel();
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) line.querySelector('.sow-save').click();
     });
     line.querySelector('.sow-delete').addEventListener('click', function() {
-      var data = {location: loc.value, work: work.value, category: cat.value === '__new__' ? '' : cat.value,
-                  must: !line.classList.contains('is-optional'), inspection_priority: line.dataset.priority,
+      var data = {location: loc.defaultValue, work: work.defaultValue,
+                  category: line.dataset.cat === '-' ? '' : line.dataset.cat,
+                  must: line.dataset.need === 'fix', inspection_priority: line.dataset.priority,
                   inspection_page: line.dataset.page};
       post('/tools/sow/lines/' + id + '/delete').then(function(r) { return r.json(); }).then(function(res) {
         data.photo_ids = res.photo_ids || [];
         line.hidden = true; applyFilters();
-        undoable('Line deleted', {
+        undoable('Item deleted', {
           undo: function() {
             post('/tools/sow/' + SOW + '/lines/restore', data, true).then(function(r) { return r.json(); }).then(function(res) {
-              line.insertAdjacentHTML('afterend', res.html);
-              var fresh = line.nextElementSibling;
-              line.remove(); wire(fresh); saveOrder(); applyFilters();
+              replaceLine(line, res.html); saveOrder();
             });
           },
           commit: function() { line.remove(); }
@@ -410,17 +506,14 @@
     });
     function uploadPhotos(files) {
       if (!files || !files.length) return;
+      if (line.classList.contains('editing')) { alert('Save or cancel your changes to this item first.'); return; }
       var fd = new FormData();
       Array.prototype.forEach.call(files, function(f) { fd.append('photos', f); });
       var label = line.querySelector('.sow-photo-add');
       label.classList.add('busy');
       fetch('/tools/sow/lines/' + id + '/photos', {method: 'POST', body: fd})
         .then(function(r) { if (!r.ok) throw new Error(r.status); return r.text(); })
-        .then(function(html) {
-          line.insertAdjacentHTML('afterend', html);
-          var fresh = line.nextElementSibling;
-          line.remove(); wire(fresh); applyFilters();
-        })
+        .then(function(html) { replaceLine(line, html); })
         .catch(function() { label.classList.remove('busy'); alert('Could not upload the photo - try again.'); });
     }
     line.querySelectorAll('.sow-photo-del').forEach(function(b) {
@@ -433,18 +526,6 @@
         });
       });
     });
-    // ▲ ▼: one step up or down inside its own list / category.
-    function step(dir) {
-      var sib = line;
-      do { sib = dir < 0 ? sib.previousElementSibling : sib.nextElementSibling; }
-      while (sib && (sib.hidden || sib.classList.contains('filtered-out')));
-      if (!sib) return;
-      sib.parentElement.insertBefore(line, dir < 0 ? sib : sib.nextSibling);
-      line.classList.remove('just-moved'); void line.offsetWidth; line.classList.add('just-moved');
-      saveOrder();
-    }
-    line.querySelector('.sow-up').addEventListener('click', function() { step(-1); });
-    line.querySelector('.sow-down').addEventListener('click', function() { step(1); });
     // Drag only from the handle (in "By category", only inside its own category).
     var handle = line.querySelector('.sow-handle');
     handle.addEventListener('mousedown', function() { line.draggable = true; });
