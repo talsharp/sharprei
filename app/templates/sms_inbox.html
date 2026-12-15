@@ -17,6 +17,7 @@
   .sms-msg.out.campaign { opacity: .75; }
   .sms-why { font-size: 13px; background: #FAFAFC; border-left: 3px solid #C9D3E6; padding: 6px 10px; margin: 8px 0; }
   .sms-form textarea { width: 100%; min-height: 64px; font-size: 15px; box-sizing: border-box; }
+  .sms-proof { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 12px; }
   .sms-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .sms-row select, .sms-row input[type=text] { flex: 1 1 140px; min-width: 0; font-size: 14px; }
   .sms-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
@@ -57,6 +58,11 @@
   {% endif %}
   <form class="sms-form" method="post" action="/sms/{{ i.id }}/approve">
     <textarea name="reply" placeholder="No reply suggested - write one to send, or use Label only">{{ i.draft_reply }}</textarea>
+    <div class="sms-proof">
+      <button type="button" class="secondary small" data-proof="{{ i.id }}">Proofread</button>
+      <button type="button" class="secondary small" data-undo style="display:none;">Undo</button>
+      <span class="muted" data-proof-msg aria-live="polite">Type it roughly, then tap Proofread</span>
+    </div>
     <div class="sms-row">
       <select name="label" title="Label">
         <option value="">Label: keep as is</option>
@@ -129,5 +135,32 @@
       }).catch(function () {});
     }, 30000);
   })();
+
+  // Proofread: cleans up the text in the box. Nothing is sent until Approve & send.
+  document.querySelectorAll('[data-proof]').forEach(function (btn) {
+    var form = btn.form, box = form.reply, undo = form.querySelector('[data-undo]'), msg = form.querySelector('[data-proof-msg]');
+    var before = '';
+    function busy(on) {
+      box.readOnly = on;
+      form.querySelectorAll('button').forEach(function (b) { b.disabled = on; });
+      btn.textContent = on ? 'Proofreading...' : 'Proofread';
+    }
+    btn.addEventListener('click', function () {
+      var rough = box.value;
+      if (!rough.trim()) { msg.textContent = 'Write something first.'; box.focus(); return; }
+      busy(true); msg.textContent = '';
+      fetch('/sms/' + btn.dataset.proof + '/proofread', {method: 'POST', credentials: 'same-origin', body: new URLSearchParams({text: rough})})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.error) { msg.textContent = d.error; return; }
+          before = rough; box.value = d.text; undo.style.display = '';
+          box.style.height = 'auto'; box.style.height = (box.scrollHeight + 4) + 'px';
+          msg.textContent = d.heads_up ? 'Check: ' + d.heads_up : 'Read it, then tap Approve & send. Not sent yet.';
+        })
+        .catch(function () { msg.textContent = "Proofreading didn't work. Your text is unchanged - try again."; })
+        .then(function () { busy(false); });
+    });
+    undo.addEventListener('click', function () { box.value = before; undo.style.display = 'none'; msg.textContent = 'Your original text is back.'; });
+  });
 </script>
 {% endblock %}

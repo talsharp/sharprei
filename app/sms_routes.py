@@ -24,6 +24,11 @@ def pending_count(db) -> int:
     return db.query(SmsItem).filter(SmsItem.status == "pending").count()
 
 
+def clean_text(text: str) -> str:
+    """Browsers send line breaks as \\r\\n; keep plain \\n like every other text."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def _ago(when) -> str:
     if not when:
         return ""
@@ -55,7 +60,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     templates.env.globals["sms_pending_count"] = lambda: _safe_count()
 
     def _decide(item: SmsItem, reply: str, label: str, workflow: str, note: str) -> None:
-        item.final_reply = reply.strip()
+        item.final_reply = clean_text(reply)
         item.final_label = label if label in LABELS else ""
         item.final_workflow = workflow if workflow in WORKFLOWS else ""
         item.note = note.strip()
@@ -143,6 +148,22 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             db.commit()
         return RedirectResponse("/sms", status_code=303)
 
+    @router.post("/{item_id}/proofread")
+    def proofread(item_id: int, text: str = Form(""), db: Session = Depends(get_db)):
+        """Cleans up Tal's rough text and returns it to the box. Nothing is saved or sent."""
+        item = db.get(SmsItem, item_id)
+        if not item or item.status != "pending" or not text.strip():
+            return JSONResponse({"error": "Nothing to proofread. Refresh the page and try again."}, status_code=400)
+        from app import sms_ai
+        try:
+            p = sms_ai.proofread(db, item, text.strip()[:2000])
+            if not p.text.strip():
+                raise RuntimeError("empty answer")
+        except Exception as e:
+            print("sms inbox: proofread failed", item_id, type(e).__name__, e)
+            return JSONResponse({"error": "Proofreading didn't work. Your text is unchanged - try again."}, status_code=502)
+        return JSONResponse({"text": p.text.strip(), "heads_up": p.heads_up.strip()})
+
     @router.post("/{item_id}/redraft")
     async def redraft(item_id: int, db: Session = Depends(get_db)):
         item = db.get(SmsItem, item_id)
@@ -175,7 +196,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             return RedirectResponse("/sms?error=schedule", status_code=303)
         item = SmsItem(contact_id=contact_id, kind="planned", status="approved", created_at=datetime.utcnow())
         snapshot(item, c, msgs)
-        item.final_reply = text.strip()
+        item.final_reply = clean_text(text)
         item.decided_at, item.decided_by = datetime.utcnow(), current_user_email.get() or ""
         item.send_after = send_at if sms_inbox.in_window(send_at) else next_window_start(send_at)
         item.result = "will send " + et_text(item.send_after)

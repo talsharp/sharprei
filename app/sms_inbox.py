@@ -272,7 +272,7 @@ def send_now(item: SmsItem) -> str:
         if msgs and msgs[0]["id"] != item.newest_msg_id:
             return "NOT SENT: the seller wrote again - new message needs Tal"
         text = item.final_reply.strip()
-        if any((x.get("content") or "").strip() == text for x in msgs):
+        if any((x.get("content") or "").replace("\r\n", "\n").strip() == text for x in msgs):
             return "NOT SENT: same text already in the conversation"
         if not in_window():
             return "NOT SENT: outside sending hours"
