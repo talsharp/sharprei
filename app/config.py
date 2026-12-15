@@ -25,6 +25,12 @@ SMARTER_CONTACT_WEBHOOK_SECRET = os.environ.get("SMARTER_CONTACT_WEBHOOK_SECRET"
 SMARTER_CONTACT_CLIENT_ID = os.environ.get("SMARTER_CONTACT_CLIENT_ID", "").strip()
 SMARTER_CONTACT_CLIENT_SECRET = os.environ.get("SMARTER_CONTACT_CLIENT_SECRET", "").strip()
 SMARTER_CONTACT_API_BASE = "https://api.smartercontact.com/rest"
+# SMS Inbox (2026-12-15): Claude drafts replies to seller texts, Tal approves on /sms.
+# The key comes from console.anthropic.com and lives only in the host's settings.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+# The inbox worker runs where the Smarter Contact API credential is set (the server);
+# SMS_INBOX_WORKER=0 turns it off, =1 forces it on (e.g. a local test).
+SMS_INBOX_WORKER = os.environ.get("SMS_INBOX_WORKER", "auto").strip()
 
 if len(SECRET_KEY) < 32:
     raise RuntimeError("SECRET_KEY is missing or too short - set it in .env (or the host's environment settings).")

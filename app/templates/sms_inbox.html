@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% import "_finance_macros.html" as fx %}
+{% block title %}SMS Inbox{% endblock %}
+{% block content %}
+<style>
+  .sms-card { padding: 14px 16px; margin-bottom: 14px; }
+  .sms-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .sms-name { font-weight: 600; font-size: 15px; }
+  .sms-chip { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #EEF1F6; color: #445; margin-left: 4px; }
+  .sms-chip.warn { background: #FFF1DB; color: #8A5300; }
+  .sms-chip.ok { background: #E4F5EA; color: #1E6B3A; }
+  .sms-convo { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
+  .sms-msg { max-width: 85%; padding: 7px 10px; border-radius: 12px; font-size: 14px; line-height: 1.35; white-space: pre-wrap; }
+  .sms-msg.in { background: #F1F2F5; align-self: flex-start; }
+  .sms-msg.out { background: #DCEBFF; align-self: flex-end; }
+  .sms-msg .when { display: block; font-size: 10px; color: #889; margin-top: 2px; }
+  .sms-msg.out.campaign { opacity: .75; }
+  .sms-why { font-size: 13px; background: #FAFAFC; border-left: 3px solid #C9D3E6; padding: 6px 10px; margin: 8px 0; }
+  .sms-form textarea { width: 100%; min-height: 64px; font-size: 15px; box-sizing: border-box; }
+  .sms-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .sms-row select, .sms-row input[type=text] { flex: 1 1 140px; min-width: 0; font-size: 14px; }
+  .sms-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .sms-actions button { flex: 1 1 auto; padding: 10px 12px; font-size: 14px; }
+  .sms-list td { vertical-align: top; font-size: 13px; }
+  #sms-new { display: none; position: sticky; top: 0; z-index: 5; background: #1F6FEB; color: #fff; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; cursor: pointer; text-align: center; }
+  @media (max-width: 700px) { .sms-card { padding: 12px; } .sms-msg { max-width: 92%; } }
+</style>
+
+<div class="top-actions">
+  {{ fx.page_header("SMS Inbox", "Seller replies with a draft - nothing is sent until you approve it") }}
+  <a href="/sms/settings" class="button secondary small">Settings</a>
+</div>
+
+<div id="sms-new" onclick="location.reload()">New replies - tap to refresh</div>
+
+{% if not worker_ok %}<div class="card" style="background:#FFF4F2;">The inbox worker hasn't checked in for 2+ minutes. New replies may be late. Tell Claude "check the SMS inbox worker".</div>{% endif %}
+{% if not has_key %}<div class="card" style="background:#FFF8E6;">Drafts are off: the Anthropic API key isn't set on the server yet. Replies still show up here; you write the text.</div>{% endif %}
+{% if not can_send_now %}<p class="muted">Outside sending hours. Approved texts go out {{ next_window }} (Mon-Fri 9:00 AM-5:59 PM ET).</p>{% endif %}
+
+<h3 style="margin:18px 0 8px;">Waiting for you ({{ pending|length }})</h3>
+{% for v in pending %}{% set i = v.i %}
+<div class="card sms-card" id="item-{{ i.id }}">
+  <div class="sms-head">
+    <div><span class="sms-name">{{ i.name or 'Unknown' }}</span> <span class="muted">· {{ i.address }}</span></div>
+    <div class="muted" style="font-size:12px;">{{ v.ago }}{% for l in v.labels %}<span class="sms-chip">{{ l }}</span>{% endfor %}</div>
+  </div>
+  <div class="sms-convo">
+    {% for m in v.convo %}<div class="sms-msg {{ m.dir }} {{ m.source }}">{{ m.text }}<span class="when">{{ m.when }}{% if m.dir == 'out' and m.source == 'campaign' %} · campaign{% endif %}</span></div>{% endfor %}
+  </div>
+  {% if i.draft_error %}<div class="sms-why" style="border-color:#E5A2A2;">{{ i.draft_error }}</div>{% endif %}
+  {% if i.draft_case %}
+  <div class="sms-why">
+    <b>{{ i.draft_case }}</b>
+    {% if i.draft_needs_tal %}<span class="sms-chip warn">needs you</span>{% else %}<span class="sms-chip ok">playbook</span>{% endif %}
+    <span class="muted">({{ i.draft_confidence }}% · {{ 'Opus' if 'opus' in i.draft_model else 'Haiku' }})</span><br>{{ i.draft_reason }}
+  </div>
+  {% endif %}
+  <form class="sms-form" method="post" action="/sms/{{ i.id }}/approve">
+    <textarea name="reply" placeholder="No reply suggested - write one to send, or use Label only">{{ i.draft_reply }}</textarea>
+    <div class="sms-row">
+      <select name="label" title="Label">
+        <option value="">Label: keep as is</option>
+        {% for l in labels %}<option value="{{ l }}" {{ 'selected' if l == i.draft_label else '' }}>Label: {{ l }}</option>{% endfor %}
+      </select>
+      <select name="workflow" title="Workflow">
+        <option value="">Workflow: none</option>
+        {% for w in workflows %}<option value="{{ w }}" {{ 'selected' if w == i.draft_workflow else '' }}>Workflow: {{ w }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="sms-row"><input type="text" name="note" placeholder="Why? (optional - teaches the drafts your style)"></div>
+    <div class="sms-actions">
+      <button type="submit" onclick="return this.form.reply.value.trim() ? true : (alert('Write a reply first, or use Label only.'), false);">Approve &amp; send</button>
+      <button type="submit" class="secondary" formaction="/sms/{{ i.id }}/label">Label only (no reply)</button>
+      <button type="submit" class="secondary" formaction="/sms/{{ i.id }}/skip">Skip</button>
+      <button type="submit" class="secondary" formaction="/sms/{{ i.id }}/stop" onclick="return confirm('Stop tracking this contact? (e.g. you took over in the CRM)');">Stop tracking</button>
+    </div>
+  </form>
+  <form method="post" action="/sms/{{ i.id }}/redraft" style="margin-top:6px;"><button type="submit" class="secondary small">Refresh &amp; redraft</button></form>
+</div>
+{% else %}
+<div class="card"><p class="muted" style="margin:0;">Nothing waiting. 🎉</p></div>
+{% endfor %}
+
+<h3 style="margin:22px 0 8px;">Scheduled ({{ scheduled|length }})</h3>
+<div class="card">
+  {% if scheduled %}
+  <table class="sms-list"><tbody>
+    {% for v in scheduled %}{% set i = v.i %}
+    <tr>
+      <td style="white-space:nowrap;"><b>{{ v.send_at }}</b><br><span class="muted">{{ 'follow-up' if i.kind == 'planned' else 'reply' }}</span></td>
+      <td><b>{{ i.name }}</b> <span class="muted">· {{ i.address }}</span><br>{{ i.final_reply }}{% if i.final_label %} <span class="sms-chip">→ {{ i.final_label }}</span>{% endif %}{% if i.final_workflow %} <span class="sms-chip">+ {{ i.final_workflow }}</span>{% endif %}</td>
+      <td><form method="post" action="/sms/{{ i.id }}/unschedule"><button type="submit" class="secondary small">{{ 'Cancel' if i.kind == 'planned' else 'Back to inbox' }}</button></form></td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted" style="margin:0;">No texts scheduled.</p>{% endif %}
+  <details style="margin-top:12px;">
+    <summary style="cursor:pointer;">+ Schedule a follow-up text</summary>
+    <form method="post" action="/sms/schedule" class="sms-form" style="margin-top:8px;">
+      <div class="sms-row"><input type="text" name="contact_id" required placeholder="Smarter Contact contact link or ID"></div>
+      <textarea name="text" required placeholder="Exact text to send" style="margin-top:8px;"></textarea>
+      <div class="sms-row"><input type="date" name="day" required> <input type="time" name="at" value="09:10" required> <span class="muted" style="align-self:center;">ET</span></div>
+      <p class="muted" style="font-size:12px;">Sends only if the seller hasn't written since you scheduled it, and only Mon-Fri 9 AM-5:59 PM ET.</p>
+      <div class="sms-actions"><button type="submit">Schedule</button></div>
+    </form>
+  </details>
+</div>
+
+<h3 style="margin:22px 0 8px;">Done in the last 2 days</h3>
+<div class="card">
+  {% if recent %}
+  <table class="sms-list"><tbody>
+    {% for v in recent %}{% set i = v.i %}
+    <tr>
+      <td style="white-space:nowrap;" class="muted">{{ v.sent_at or v.decided_at }}</td>
+      <td><b>{{ i.name }}</b> <span class="muted">· {{ i.status }}</span>{% if i.final_reply %}<br>{{ i.final_reply }}{% endif %}<br><span class="muted">{{ i.result }}</span>{% if i.note %}<br><i class="muted">Why: {{ i.note }}</i>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted" style="margin:0;">Nothing yet.</p>{% endif %}
+</div>
+
+<script>
+  (function () {
+    var start = {{ pending|length }};
+    setInterval(function () {
+      fetch('/sms/count', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+        if (d.pending !== start) document.getElementById('sms-new').style.display = 'block';
+      }).catch(function () {});
+    }, 30000);
+  })();
+</script>
+{% endblock %}

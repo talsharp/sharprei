@@ -89,12 +89,13 @@
             <a href="/finance/deals" class="nav-item sub {{ 'active' if active == 'fin_deals' else '' }}">Deals{% if due_n %} <span class="nav-badge" title="{{ due_n }} deal task{{ 's' if due_n != 1 else '' }} due today or overdue">{{ due_n }}</span>{% endif %}</a>
           </div>
 
-          {% set in_sms = active in ['list', 'followups', 'weekly_import'] %}
+          {% set in_sms = active in ['list', 'followups', 'weekly_import', 'sms_inbox', 'sms_settings'] %}{% set sms_n = sms_pending_count() %}
           <button type="button" class="nav-group nav-toggle {{ 'current' if in_sms else '' }}" data-group="sms" aria-expanded="true">
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
-            SMS Campaign <svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            SMS Campaign{% if sms_n %} <span class="nav-badge nav-badge-collapsed" title="{{ sms_n }} seller repl{{ 'ies' if sms_n != 1 else 'y' }} waiting">{{ sms_n }}</span>{% endif %} <svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="nav-collapse" data-group="sms">
+            <a href="/sms" class="nav-item sub {{ 'active' if active in ['sms_inbox', 'sms_settings'] else '' }}">Inbox{% if sms_n %} <span class="nav-badge" title="{{ sms_n }} seller repl{{ 'ies' if sms_n != 1 else 'y' }} waiting">{{ sms_n }}</span>{% endif %}</a>
             <a href="/zips" class="nav-item sub {{ 'active' if active == 'list' else '' }}">Zip Codes</a>
             <a href="/followups" class="nav-item sub {{ 'active' if active == 'followups' else '' }}">Follow-ups</a>
             <a href="/import/weekly" class="nav-item sub {{ 'active' if active == 'weekly_import' else '' }}">Weekly Update</a>

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "_finance_macros.html" as fx %}
+{% block title %}SMS Inbox settings{% endblock %}
+{% block content %}
+<div class="top-actions">
+  {{ fx.page_header("SMS Inbox settings", "The playbook and notes Claude drafts from, phone alerts, and stopped contacts") }}
+  <a href="/sms" class="button secondary small">← Inbox</a>
+</div>
+
+{% if request.query_params.get('saved') %}<div class="card" style="background:#E4F5EA;">Saved.</div>{% endif %}
+{% if request.query_params.get('tested') %}<div class="card" style="background:#E4F5EA;">Test alert sent - check your phone.</div>{% endif %}
+
+<div class="card">
+  <b>Status</b>
+  <ul style="margin:6px 0 0; padding-left:18px;">
+    <li>Smarter Contact API: {{ 'connected' if has_sc else 'not set' }}</li>
+    <li>Anthropic API key (drafts): {{ 'set' if has_key else 'not set - add ANTHROPIC_API_KEY in Render › Environment' }}</li>
+    <li>Worker last check (UTC): {{ worker_seen or 'never' }} · last event #{{ last_event or '-' }}</li>
+  </ul>
+</div>
+
+<form method="post" action="/sms/settings">
+  <div class="card">
+    <b>Phone alerts (ntfy topic)</b>
+    <p class="muted" style="margin:4px 0;">Alerts say only "N new seller replies" - never names or messages.</p>
+    <input type="text" name="ntfy_topic" value="{{ ntfy_topic }}" style="width:100%; max-width:420px;">
+  </div>
+  <div class="card">
+    <b>Playbook</b> <span class="muted">(what Claude follows; kept only in the database)</span>
+    <textarea name="playbook" style="width:100%; min-height:360px; font-family:ui-monospace,monospace; font-size:12px; margin-top:6px;">{{ playbook }}</textarea>
+  </div>
+  <div class="card">
+    <b>Notes</b> <span class="muted">(your vibe and past decisions)</span>
+    <textarea name="notes" style="width:100%; min-height:200px; font-family:ui-monospace,monospace; font-size:12px; margin-top:6px;">{{ notes }}</textarea>
+  </div>
+  <button type="submit">Save</button>
+</form>
+<form method="post" action="/sms/settings/test-alert" style="margin-top:10px;"><button type="submit" class="secondary small">Send a test alert</button></form>
+
+<div class="card" style="margin-top:16px;">
+  <b>Stopped contacts</b> <span class="muted">(the inbox ignores them: you took over, CRM...)</span>
+  {% if stopped %}
+  <table style="margin-top:6px;"><tbody>
+    {% for s in stopped %}
+    <tr><td>{{ s.name }}</td><td class="muted">{{ s.reason }}</td><td class="muted">{{ s.created_at.strftime('%b %d') }}</td>
+      <td><form method="post" action="/sms/stopped/{{ s.contact_id }}/resume"><button type="submit" class="secondary small">Track again</button></form></td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted" style="margin:6px 0 0;">None.</p>{% endif %}
+</div>
+{% endblock %}

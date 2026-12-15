@@ -1,0 +1,148 @@
+"""
+Drafts for the SMS Inbox (2026-12-15).
+
+Two steps, to keep the cost low:
+1. Claude Haiku 5.5 reads the playbook + the conversation and picks the case.
+   Clear playbook cases (wrong number, "who is this", "not now"...) stop here.
+2. Anything unusual, unsure, or not covered goes to Claude Opus 5.5, which
+   writes a draft in Tal's style. Those are always marked "needs Tal".
+
+The playbook and Tal's notes come from the database (sms_settings), never from
+the code: the code is public. Tal's past decisions on /sms (what he changed and
+his "why" notes) are shown to Claude as examples, so the drafts learn his style.
+"""
+
+import json
+from datetime import datetime
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field
+
+from app import config
+from app.models import SmsItem
+
+FAST_MODEL = "claude-haiku-5-5"
+SMART_MODEL = "claude-opus-5-5"
+SURE_ENOUGH = 85  # Haiku's confidence needed to skip the second step
+
+LabelChoice = Literal["keep", "Not interested", "Wrong Number", "Do Not Call", "Low", "Medium", "Lead", "High", "Nurture"]
+WorkflowChoice = Literal["none", "1 Months", "3 Months", "6 Months", "12 Months"]
+
+
+class Draft(BaseModel):
+    case: str = Field(description="Short name of the playbook case, e.g. 'Who is this', 'Wrong number', 'Not now (timing)'. 'Not covered' if none fits.")
+    confidence: int = Field(description="0-100: how sure you are this is the right case and the right reply.")
+    needs_tal: bool = Field(description="True if the playbook doesn't clearly cover this, or there is any doubt at all.")
+    reply: str = Field(description="The exact text to send, or empty when the playbook says no reply.")
+    label: LabelChoice = Field(description="Label to set now, or 'keep' to leave the labels as they are.")
+    workflow: WorkflowChoice = Field(description="Drip workflow to add the contact to, or 'none'.")
+    reason: str = Field(description="One short sentence for Tal: why this case and this reply.")
+
+
+RULES = """You draft SMS replies for Tal, a real-estate wholesaler in Pittsburgh, PA. He texts home owners as "David" from "STP Houses" (local home buyers who buy houses as-is). Each conversation is a seller replying to his texting campaign.
+
+Your job: read the conversation and the playbook below, decide which playbook case it is, and draft exactly what Tal would do: the reply text (or no reply), the label, and the workflow.
+
+Hard rules:
+- Follow the playbook. Use its template texts word for word, filling in only the address.
+- If the playbook doesn't clearly cover the situation, or you have the smallest doubt, set needs_tal = true. Still write your best draft in Tal's style so he can approve or edit it.
+- Never invent facts, prices, offers, promises, call times, or anything about the company that isn't in the playbook or notes.
+- Don't use the seller's first name unless it was already used with them in this conversation.
+- Tal's style: short, direct, friendly, plain words, one clear question. Never pushy. Don't repeat their words back ("no hurry"). If the answer is days late, start with "Sorry for the late reply."
+- Sarcasm, jokes about price ("$10 million and it's yours"), or people fishing for an offer who won't name a number and talk about comps = not motivated: no reply, Not interested (but anything unclear goes to Tal).
+- Missed calls are ignored. Opt-outs never reach you.
+- label "keep" leaves the labels unchanged. Only use a workflow the playbook calls for.
+- When the playbook says no reply, reply must be an empty string."""
+
+
+def _setting(db, key: str) -> str:
+    from app.sms_inbox import get_setting
+    return get_setting(db, key)
+
+
+def _examples(db, limit: int = 25) -> str:
+    """Tal's recent decisions, newest first, as short examples."""
+    rows = (db.query(SmsItem).filter(SmsItem.decided_at.isnot(None), SmsItem.kind == "reply")
+            .order_by(SmsItem.decided_at.desc()).limit(limit).all())
+    out = []
+    for r in rows:
+        convo = json.loads(r.conversation or "[]")
+        last_in = [m["text"] for m in convo if m["dir"] == "in"][-2:]
+        did = {"sent": "sent", "approved": "sent", "done": "no reply", "skipped": "skipped (no action)",
+               "stopped": "stopped tracking"}.get(r.status, r.status)
+        line = f"- Seller: {' / '.join(last_in)}\n  Draft: [{r.draft_case}] reply={r.draft_reply!r} label={r.draft_label} workflow={r.draft_workflow}\n  Tal: {did}"
+        if r.final_reply and r.status in ("sent", "approved"):
+            line += f" reply={r.final_reply!r}"
+        if r.final_label:
+            line += f" label={r.final_label}"
+        if r.final_workflow:
+            line += f" workflow={r.final_workflow}"
+        if r.note:
+            line += f"\n  Tal's why: {r.note}"
+        out.append(line)
+    return "\n".join(out)
+
+
+def _conversation_text(item: SmsItem) -> str:
+    lines = []
+    for m in json.loads(item.conversation or "[]"):
+        who = "Seller" if m["dir"] == "in" else "Us"
+        lines.append(f"[{m['at'][:16].replace('T', ' ')} UTC] {who}: {m['text']}")
+    return "\n".join(lines)
+
+
+def _ask(client, model: str, effort: str, system: list, user: str) -> Draft:
+    kwargs = dict(model=model, max_tokens=4000, system=system,
+                  messages=[{"role": "user", "content": user}],
+                  output_config={"effort": effort}, output_format=Draft)
+    if model == SMART_MODEL:
+        # If Claude Opus 5.5 declines, the API retries on a fallback model in the same call.
+        try:
+            r = client.beta.messages.parse(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+        except TypeError:
+            r = client.messages.parse(**kwargs)
+    else:
+        r = client.messages.parse(**kwargs)
+    if r.stop_reason == "refusal" or r.parsed_output is None:
+        raise RuntimeError(f"no draft ({r.stop_reason})")
+    return r.parsed_output
+
+
+def draft_for(db, item: SmsItem) -> None:
+    """Fill the item's draft_* fields. Without an API key, the item just waits for Tal."""
+    item.draft_error = ""
+    if not config.ANTHROPIC_API_KEY:
+        item.draft_error = "No draft: ANTHROPIC_API_KEY is not set on the server yet."
+        item.draft_needs_tal = True
+        return
+    playbook = _setting(db, "playbook")
+    if not playbook.strip():
+        item.draft_error = "No draft: the playbook isn't loaded (SMS Inbox › Settings)."
+        item.draft_needs_tal = True
+        return
+    import anthropic
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    system = [{
+        "type": "text",
+        "text": RULES + "\n\n# PLAYBOOK\n\n" + playbook + "\n\n# TAL'S NOTES (his vibe and past decisions)\n\n" + _setting(db, "notes"),
+        "cache_control": {"type": "ephemeral"},
+    }]
+    now_et = datetime.now(ZoneInfo("America/New_York")).strftime("%A %Y-%m-%d %H:%M ET")
+    user = (f"Tal's recent decisions on drafts (learn from what he changed):\n{_examples(db) or '(none yet)'}\n\n"
+            f"Now: {now_et}\nContact: {item.name} | Property: {item.address} | Current labels: {', '.join(json.loads(item.labels or '[]')) or 'none'}\n\n"
+            f"Conversation (oldest first):\n{_conversation_text(item)}\n\nDraft what Tal would do.")
+    d = _ask(client, FAST_MODEL, "low", system, user)
+    model = FAST_MODEL
+    if d.needs_tal or d.confidence < SURE_ENOUGH:
+        d = _ask(client, SMART_MODEL, "medium", system, user)
+        model = SMART_MODEL
+        d.needs_tal = True  # unusual cases always wait for Tal
+    item.draft_case = d.case[:255]
+    item.draft_reason = d.reason
+    item.draft_reply = d.reply.strip()
+    item.draft_label = "" if d.label == "keep" else d.label
+    item.draft_workflow = "" if d.workflow == "none" else d.workflow
+    item.draft_confidence = max(0, min(100, int(d.confidence)))
+    item.draft_model = model
+    item.draft_needs_tal = bool(d.needs_tal)

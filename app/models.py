@@ -1206,3 +1206,69 @@ class SowQuotePrice(Base):
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     quote: Mapped[SowQuote] = relationship(back_populates="prices")
+
+
+# ---------- SMS Inbox (2026-12-15) ----------
+# Seller replies from Smarter Contact land here with a draft (Claude); Tal
+# approves, edits, labels or skips them on /sms. Nothing goes to a seller
+# without Tal's approval of that exact text.
+
+class SmsItem(Base):
+    """One seller conversation waiting for Tal (or a text he scheduled)."""
+    __tablename__ = "sms_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[str] = mapped_column(String(120), index=True)
+    # pending = waiting for Tal; approved = text will send at send_after;
+    # sent / done (label only) / skipped / stopped / cancelled / failed
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="reply")  # reply | planned
+    name: Mapped[str] = mapped_column(String(255), default="")
+    address: Mapped[str] = mapped_column(String(255), default="")
+    labels: Mapped[str] = mapped_column(Text, default="[]")  # label names when the item was built (json)
+    conversation: Mapped[str] = mapped_column(Text, default="[]")  # [{dir, at, text}] oldest first (json)
+    newest_msg_id: Mapped[str] = mapped_column(String(120), default="")
+    last_incoming_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Claude's suggestion
+    draft_case: Mapped[str] = mapped_column(String(255), default="")
+    draft_reason: Mapped[str] = mapped_column(Text, default="")
+    draft_reply: Mapped[str] = mapped_column(Text, default="")
+    draft_label: Mapped[str] = mapped_column(String(60), default="")
+    draft_workflow: Mapped[str] = mapped_column(String(60), default="")
+    draft_confidence: Mapped[Optional[int]] = mapped_column(nullable=True)
+    draft_model: Mapped[str] = mapped_column(String(60), default="")
+    draft_needs_tal: Mapped[bool] = mapped_column(Boolean, default=True)
+    draft_error: Mapped[str] = mapped_column(Text, default="")
+    # Tal's decision
+    final_reply: Mapped[str] = mapped_column(Text, default="")
+    final_label: Mapped[str] = mapped_column(String(60), default="")
+    final_workflow: Mapped[str] = mapped_column(String(60), default="")
+    note: Mapped[str] = mapped_column(Text, default="")  # optional "why"
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(255), default="")
+    # sending
+    send_after: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # UTC
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    result: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SmsSetting(Base):
+    """Small key/value store: playbook text, notes, ntfy topic, worker state.
+    The playbook lives here (not in the code) because the code is public."""
+    __tablename__ = "sms_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SmsStoppedContact(Base):
+    """Contacts the inbox ignores: Tal took over (CRM), or asked to stop tracking."""
+    __tablename__ = "sms_stopped_contacts"
+
+    contact_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

@@ -28,6 +28,8 @@ from app.buyer_routes import build_router as build_buyer_router
 from app.provider_routes import build_router as build_provider_router
 from app.smarter_contact import build_router as build_smarter_contact_router
 from app.sow_routes import build_router as build_sow_router
+from app.sms_routes import build_router as build_sms_router
+from app import sms_inbox
 from app.followups import get_follow_up_summaries, get_rounds_overview
 from app.weekly_import import (
     METRIC_FIELDS,
@@ -164,6 +166,7 @@ app.include_router(build_buyer_router(templates))
 app.include_router(build_provider_router(templates))
 app.include_router(build_smarter_contact_router())
 app.include_router(build_sow_router(templates))
+app.include_router(build_sms_router(templates))
 auth.install(app, templates)
 monitor.install(app)
 
@@ -285,6 +288,7 @@ def on_startup():
     # The schema is brought up to date by scripts/prestart.py (Alembic) before
     # the server starts - creating tables here could race ahead of a migration.
     scheduler.start()
+    sms_inbox.start()
 
 
 SORT_FIELDS = {
