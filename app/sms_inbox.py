@@ -322,7 +322,7 @@ def _new_events(db):
 
 def take_in_replies(db) -> int:
     """New webhook events -> pending items (one per contact). Returns how many new."""
-    from app import sms_ai
+    from app import sms_ai, sms_auto
     rows, top = _new_events(db)
     if not rows:
         return 0
@@ -340,7 +340,19 @@ def take_in_replies(db) -> int:
         try:
             c, msgs = read_conversation(cid)
         except Exception as e:
+            # never lose a reply: it waits on the page, and "Refresh & redraft" reads it again
             print("sms inbox: read failed", cid, e)
+            item = db.query(SmsItem).filter(SmsItem.contact_id == cid, SmsItem.status == "pending").first()
+            if not item:
+                item = SmsItem(contact_id=cid, status="pending", kind="reply", name="New reply", created_at=datetime.utcnow())
+                db.add(item)
+                fresh += 1
+            item.draft_error = "Smarter Contact didn't answer, so this reply isn't loaded. Tap Refresh & redraft."
+            item.draft_needs_tal, item.updated_at = True, datetime.utcnow()
+            for old in db.query(SmsItem).filter(SmsItem.contact_id == cid, SmsItem.status == "approved").all():
+                old.status, old.result = "cancelled", "cancelled: the seller wrote again before it was sent"
+                old.updated_at = datetime.utcnow()
+            db.commit()
             continue
         if c.get("opt_out"):
             continue  # Smarter Contact handled it; Tal: ignore opt-outs completely
@@ -353,10 +365,10 @@ def take_in_replies(db) -> int:
             old.updated_at = datetime.utcnow()
         item = (db.query(SmsItem).filter(SmsItem.contact_id == cid, SmsItem.status == "pending")
                 .order_by(SmsItem.id.desc()).first())
-        if not item:
+        new = not item
+        if new:
             item = SmsItem(contact_id=cid, status="pending", kind="reply", created_at=datetime.utcnow())
             db.add(item)
-            fresh += 1
         snapshot(item, c, msgs)
         item.updated_at = datetime.utcnow()
         db.commit()
@@ -366,6 +378,16 @@ def take_in_replies(db) -> int:
             item.draft_error = f"draft failed: {e}"[:500]
             item.draft_needs_tal = True
         db.commit()
+        try:
+            alone = sms_auto.handle(db, item)
+        except Exception as e:  # unsure what happened: Tal looks at it
+            traceback.print_exc()
+            db.rollback()
+            item.status, item.decided_at, item.decided_by, item.auto = "pending", None, "", False
+            item.draft_error = f"I tried to handle this alone and it failed: {e}"[:500]
+            db.commit()
+            alone = False
+        fresh += 1 if new and not alone else 0
     set_setting(db, "last_event_id", str(top))
     db.commit()
     if fresh:
@@ -405,6 +427,7 @@ def send_due(db) -> None:
 
 
 def _loop() -> None:
+    from app import sms_auto
     time.sleep(20)  # let the app finish starting
     while True:
         db = SessionLocal()
@@ -413,6 +436,7 @@ def _loop() -> None:
             db.commit()
             take_in_replies(db)
             send_due(db)
+            sms_auto.daily_summary(db)
         except Exception:
             traceback.print_exc()
             db.rollback()

@@ -6,10 +6,15 @@
   .sc-type { padding: 12px 0; border-top: 1px solid #ECEEF2; }
   .sc-type:first-of-type { border-top: 0; }
   .sc-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
-  .sc-bar { height: 8px; border-radius: 4px; background: #E9ECF2; margin: 8px 0 4px; overflow: hidden; }
-  .sc-bar div { height: 100%; background: #2E8B57; }
   .sc-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #EEF1F6; color: #445; }
   .sc-tag.ok { background: #E4F5EA; color: #1E6B3A; }
+  .sc-pick { display: flex; border: 1px solid #CBD2DE; border-radius: 8px; overflow: hidden; max-width: 320px; }
+  .sc-pick label { flex: 1; margin: 0; cursor: pointer; }
+  .sc-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .sc-pick span { display: block; padding: 10px 8px; text-align: center; font-size: 14px; }
+  .sc-pick input:checked + span { background: #24395C; color: #fff; font-weight: 600; }
+  .sc-pick input[value=alone]:checked + span { background: #2E8B57; }
+  .sc-pick input:focus-visible + span { outline: 2px solid #1F6FEB; outline-offset: -2px; }
   .sc-edit { padding: 12px 0; border-top: 1px solid #ECEEF2; font-size: 14px; }
   .sc-edit:first-of-type { border-top: 0; }
   .sc-edit .from, .sc-edit .to { white-space: pre-wrap; padding: 6px 10px; border-radius: 8px; margin-top: 4px; }
@@ -26,25 +31,40 @@
   {% else %}
   <b>No score yet.</b> It starts with the first reply you decide in the inbox.
   {% endif %}
-  <p class="muted" style="margin:6px 0 0;">When a type reaches {{ s.target }} in a row with no change, you can decide if it may run without you. Until then, and until you say so, every reply waits for you.</p>
+  <p class="muted" style="margin:6px 0 0;">Below, choose for each type if you approve it or Claude handles it alone.</p>
 </div>
 
-{% if s.types %}
-<h3 style="margin:22px 0 8px;">By type of reply</h3>
+{% if request.query_params.get('saved') %}<div class="card" style="background:#E4F5EA;">Saved. It applies to new replies from now on.</div>{% endif %}
+<h3 style="margin:22px 0 8px;">Who handles each type</h3>
+{% if paused %}
+<div class="card" style="background:#FFF4F2;"><b>Paused.</b> Every reply waits for you.
+  <form method="post" action="/sms/auto/pause" style="margin-top:8px;"><input type="hidden" name="on" value="0"><button type="submit" class="small">Turn back on</button></form></div>
+{% elif picked %}
+<form method="post" action="/sms/auto/pause" style="margin-bottom:10px;"><input type="hidden" name="on" value="1"><button type="submit" class="secondary small">Pause everything - I'll approve all</button></form>
+{% endif %}
+<form method="post" action="/sms/auto" id="auto-form">
 <div class="card">
-  {% for t in s.types %}
+  {% for t in s.types %}{% set can = allowed.get(t.name) %}{% set o = old.get(t.name) %}
   <div class="sc-type">
-    <div class="sc-head">
-      <div><b>{{ t.name }}</b> <span class="muted" style="font-size:12px;">{{ types[t.name] }}</span></div>
-      {% if t.always_tal %}<span class="sc-tag">always yours</span>{% elif t.ready %}<span class="sc-tag ok">ready for you to decide</span>{% endif %}
+    <div class="sc-head"><div><b>{{ t.name }}</b> <span class="muted" style="font-size:12px;">{{ types[t.name] }}</span></div>
+      {% if o %}<span class="sc-tag {{ 'ok' if o[2] == 'Ready' else '' }}">{{ o[2] }}</span>{% endif %}</div>
+    <div class="muted" style="font-size:13px; margin:4px 0 8px;">
+      {% if can %}{{ explain[can] }}{% endif %}
+      {% if o %}<br>On your old replies: matched you {{ o[0] }} of {{ o[1] }} times when it was sure.{% endif %}
+      {% if t.total %}<br>In the inbox: {{ t.same }} of {{ t.total }} with no change, {{ t.streak }} in a row.{% endif %}
     </div>
-    {% if not t.always_tal %}<div class="sc-bar"><div style="width: {{ t.bar }}%;"></div></div>{% endif %}
-    <span class="muted" style="font-size:13px;">{% if not t.always_tal %}{{ t.streak }} in a row out of {{ s.target }} · {% endif %}{{ t.same }} of {{ t.total }} with no change</span>
+    {% if can %}
+    <div class="sc-pick">
+      <label><input type="radio" name="type:{{ t.name }}" value="ask" {{ '' if t.name in picked else 'checked' }}><span>I approve</span></label>
+      <label><input type="radio" name="type:{{ t.name }}" value="alone" data-text="{{ '1' if can != 'label' else '' }}" data-name="{{ t.name }}" data-was="{{ '1' if t.name in picked else '' }}" {{ 'checked' if t.name in picked else '' }}><span>Claude alone</span></label>
+    </div>
+    {% else %}<span class="muted" style="font-size:13px;">Always waits for you: these are the replies your playbook doesn't cover.</span>{% endif %}
   </div>
   {% endfor %}
+  <button type="submit" style="margin-top:12px; width:100%;">Save my choices</button>
 </div>
-{% endif %}
-{% if s.unseen and s.total %}<p class="muted" style="font-size:13px;">No replies yet: {{ s.unseen|join(', ') }}.</p>{% endif %}
+</form>
+<p class="muted" style="font-size:13px;">Even with "Claude alone", a reply waits for you when Claude isn't sure, when we already texted that seller twice or more, or when someone already changed the label. If you correct one, that type goes back to "I approve".</p>
 
 <h3 style="margin:22px 0 8px;">What you changed</h3>
 <div class="card">
@@ -60,4 +80,11 @@
   {% else %}<p class="muted" style="margin:0;">Nothing yet.</p>{% endfor %}
 </div>
 <p class="muted" style="font-size:12px;">Skip and Stop tracking don't count. Any change to the text, label or workflow counts, even a small one.</p>
+<script>
+  document.getElementById('auto-form').addEventListener('submit', function (e) {
+    var names = [].filter.call(this.querySelectorAll('input[value=alone]:checked'), function (i) { return i.dataset.text && !i.dataset.was; })
+      .map(function (i) { return i.dataset.name; });
+    if (names.length && !confirm('Claude will text these sellers without asking you: ' + names.join(', ') + '. OK?')) e.preventDefault();
+  });
+</script>
 {% endblock %}

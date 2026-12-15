@@ -23,12 +23,13 @@
   .sms-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .sms-actions button { flex: 1 1 auto; padding: 10px 12px; font-size: 14px; }
   .sms-list td { vertical-align: top; font-size: 13px; }
+  .sms-when { white-space: nowrap; }
   #sms-new { display: none; position: sticky; top: 0; z-index: 5; background: #1F6FEB; color: #fff; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; cursor: pointer; text-align: center; }
-  @media (max-width: 700px) { .sms-card { padding: 12px; } .sms-msg { max-width: 92%; } }
+  @media (max-width: 700px) { .sms-card { padding: 12px; } .sms-msg { max-width: 92%; } .sms-when { white-space: normal; width: 84px; } }
 </style>
 
 <div class="top-actions">
-  {{ fx.page_header("SMS Inbox", "Seller replies with a draft - nothing is sent until you approve it") }}
+  {{ fx.page_header("SMS Inbox", "Seller replies with a draft for you to approve" ~ (", except the types you let Claude handle" if auto_types and not auto_paused else " - nothing is sent until you do")) }}
   <a href="/sms/score" class="button secondary small">Score</a>
   <a href="/sms/settings" class="button secondary small">Settings</a>
 </div>
@@ -38,6 +39,10 @@
 {% if not worker_ok %}<div class="card" style="background:#FFF4F2;">The inbox worker hasn't checked in for 2+ minutes. New replies may be late. Tell Claude "check the SMS inbox worker".</div>{% endif %}
 {% if not has_key %}<div class="card" style="background:#FFF8E6;">Drafts are off: the Anthropic API key isn't set on the server yet. Replies still show up here; you write the text.</div>{% endif %}
 {% if not can_send_now %}<p class="muted">Outside sending hours. Approved texts go out {{ next_window }} (Mon-Fri 9:00 AM-5:59 PM ET).</p>{% endif %}
+
+{% if auto_paused %}<p class="muted">Claude alone: <b>paused</b>. <a href="/sms/score">Change</a></p>
+{% elif auto_types %}<p class="muted">Claude handles alone: <b>{{ auto_types|join(', ') }}</b>. <a href="/sms/score">Change</a></p>{% endif %}
+{% if request.query_params.get('error') == 'reopen' %}<div class="card" style="background:#FFF4F2;">Smarter Contact didn't answer, so nothing changed. Try again in a minute.</div>{% endif %}
 
 <h3 style="margin:18px 0 8px;">Waiting for you ({{ pending|length }})</h3>
 {% for v in pending %}{% set i = v.i %}
@@ -58,7 +63,7 @@
   </div>
   {% endif %}
   <form class="sms-form" method="post" action="/sms/{{ i.id }}/approve">
-    <textarea name="reply" placeholder="No reply suggested - write one to send, or use Label only">{{ i.draft_reply }}</textarea>
+    <textarea name="reply" placeholder="No reply suggested - write one to send, or use Label only">{{ "" if i.auto and i.sent_at else i.draft_reply }}</textarea>
     <div class="sms-proof">
       <button type="button" class="secondary small" data-proof="{{ i.id }}">Proofread</button>
       <button type="button" class="secondary small" data-undo style="display:none;">Undo</button>
@@ -119,8 +124,9 @@
   <table class="sms-list"><tbody>
     {% for v in recent %}{% set i = v.i %}
     <tr>
-      <td style="white-space:nowrap;" class="muted">{{ v.sent_at or v.decided_at }}</td>
-      <td><b>{{ i.name }}</b> <span class="muted">· {{ i.status }}</span>{% if i.final_reply %}<br>{{ i.final_reply }}{% endif %}<br><span class="muted">{{ i.result }}</span>{% if i.note %}<br><i class="muted">Why: {{ i.note }}</i>{% endif %}</td>
+      <td class="muted sms-when">{{ v.sent_at or v.decided_at }}</td>
+      <td><b>{{ i.name }}</b> <span class="muted">· {{ i.status }}</span>{% if i.decided_by == 'Claude (alone)' %} <span class="sms-chip ok">Claude alone</span>{% if v.convo and v.convo[-1].dir == 'in' %}<br>Seller: {{ v.convo[-1].text }}{% endif %}{% endif %}{% if i.final_reply %}<br>{{ i.final_reply }}{% endif %}<br><span class="muted">{{ i.result }}</span>{% if i.note %}<br><i class="muted">Why: {{ i.note }}</i>{% endif %}
+        {% if i.decided_by == 'Claude (alone)' and i.status in ['done', 'sent', 'failed'] %}<form method="post" action="/sms/{{ i.id }}/reopen" style="margin-top:6px;"><button type="submit" class="secondary small">Fix it</button></form>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody></table>

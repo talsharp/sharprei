@@ -1247,6 +1247,7 @@ class SmsItem(Base):
     note: Mapped[str] = mapped_column(Text, default="")  # optional "why"
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     decided_by: Mapped[str] = mapped_column(String(255), default="")
+    auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # Claude handled it alone (app/sms_auto.py)
     # sending
     send_after: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # UTC
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

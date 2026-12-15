@@ -40,6 +40,7 @@ def counts(item: SmsItem) -> bool:
     """Only real decisions on a real draft. Skip and Stop tracking say nothing about
     whether the draft was right (Tal may have handled that seller elsewhere)."""
     return bool(item.kind == "reply" and item.decided_at and item.draft_case and not item.draft_error
+                and item.decided_by != "Claude (alone)"  # its own decisions can't raise its score
                 and item.status not in ("pending", "skipped", "stopped"))
 
 
@@ -81,5 +82,6 @@ def score(db) -> dict:
         t["bar"] = min(100, round(100 * t["streak"] / TARGET))
     return {
         "total": len(rows), "same": len(rows) - len(edited), "edited": edited[:30], "target": TARGET,
-        "types": [types[n] for n in TYPES if n in types], "unseen": [n for n in TYPES if n not in types],
+        "types": [types.get(n) or {"name": n, "total": 0, "same": 0, "streak": 0, "bar": 0, "ready": False,
+                                   "always_tal": n in ALWAYS_TAL} for n in TYPES],
     }

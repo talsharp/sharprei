@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app import config, sms_inbox, sms_score
+from app import config, sms_auto, sms_inbox, sms_score
 from app.audit import current_user_email
 from app.database import get_db
 from app.models import SmsItem, SmsStoppedContact
@@ -55,6 +55,18 @@ def _view(item: SmsItem) -> dict:
             "sent_at": et_text(item.sent_at), "decided_at": et_text(item.decided_at)}
 
 
+def _back_note(type_name: str) -> str:
+    return f'; "{type_name}" needs your approval again' if type_name else ""
+
+
+def _old_test(db) -> dict:
+    """Result of testing the drafts on Tal's past decisions: {type: [matched, total, advice]}."""
+    try:
+        return json.loads(get_setting(db, "old_test") or "{}")
+    except ValueError:
+        return {}
+
+
 def build_router(templates: Jinja2Templates) -> APIRouter:
     router = APIRouter(prefix="/sms")
     templates.env.globals["sms_pending_count"] = lambda: _safe_count()
@@ -83,6 +95,7 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             "recent": [_view(i) for i in recent], "labels": LABELS, "workflows": WORKFLOWS,
             "worker_ok": worker_ok, "has_key": bool(config.ANTHROPIC_API_KEY), "can_send_now": in_window(),
             "next_window": et_text(next_window_start(datetime.utcnow())),
+            "auto_types": [t for t in sms_score.TYPES if t in sms_auto.picked(db)], "auto_paused": sms_auto.paused(db),
         })
 
     @router.get("/count")
@@ -96,9 +109,10 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not item or item.status != "pending" or not reply.strip():
             return RedirectResponse("/sms", status_code=303)
         _decide(item, reply, label, workflow, note)
+        back = sms_auto.corrected(db, item)
         item.status = "approved"
         item.send_after = pick_send_time(item.last_incoming_at)
-        item.result = "will send " + et_text(item.send_after)
+        item.result = "will send " + et_text(item.send_after) + _back_note(back)
         db.commit()
         return RedirectResponse("/sms", status_code=303)
 
@@ -109,7 +123,8 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         if not item or item.status != "pending":
             return RedirectResponse("/sms", status_code=303)
         _decide(item, "", label, workflow, note)
-        item.result = await run_in_threadpool(sms_inbox.apply_after, item) or "no change"
+        back = sms_auto.corrected(db, item)
+        item.result = (await run_in_threadpool(sms_inbox.apply_after, item) or "no change") + _back_note(back)
         item.status = "done"
         db.commit()
         return RedirectResponse("/sms", status_code=303)
@@ -164,6 +179,22 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
             return JSONResponse({"error": "Proofreading didn't work. Your text is unchanged - try again."}, status_code=502)
         return JSONResponse({"text": p.text.strip(), "heads_up": p.heads_up.strip()})
 
+    @router.post("/{item_id}/reopen")
+    async def reopen(item_id: int, db: Session = Depends(get_db)):
+        """Tal wants to fix something Claude handled alone: back to the inbox."""
+        item = db.get(SmsItem, item_id)
+        newer = item and db.query(SmsItem).filter(SmsItem.contact_id == item.contact_id, SmsItem.id > item.id).count()
+        if item and not newer and item.decided_by == sms_auto.AUTO and item.status in ("done", "sent", "failed"):
+            try:
+                c, msgs = await run_in_threadpool(read_conversation, item.contact_id)
+            except Exception:
+                return RedirectResponse("/sms?error=reopen", status_code=303)
+            await run_in_threadpool(snapshot, item, c, msgs)  # today's labels, so the new one can replace them
+            item.status, item.decided_at, item.decided_by, item.result = "pending", None, "", ""
+            item.updated_at = datetime.utcnow()
+            db.commit()
+        return RedirectResponse(f"/sms#item-{item_id}", status_code=303)
+
     @router.post("/{item_id}/redraft")
     async def redraft(item_id: int, db: Session = Depends(get_db)):
         item = db.get(SmsItem, item_id)
@@ -209,7 +240,23 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
     def score_page(request: Request, db: Session = Depends(get_db)):
         return templates.TemplateResponse("sms_score.html", {
             "request": request, "active": "sms_inbox", "s": sms_score.score(db), "types": sms_score.TYPES,
+            "picked": sms_auto.picked(db), "paused": sms_auto.paused(db), "allowed": sms_auto.ALLOWED,
+            "explain": sms_auto.EXPLAIN, "old": _old_test(db),
         })
+
+    @router.post("/auto")
+    async def save_auto(request: Request, db: Session = Depends(get_db)):
+        """Tal's choice for each type: he approves, or Claude handles it alone."""
+        form = await request.form()
+        sms_auto.save_picked(db, {t for t in sms_score.TYPES if form.get("type:" + t) == "alone"})
+        db.commit()
+        return RedirectResponse("/sms/score?saved=1", status_code=303)
+
+    @router.post("/auto/pause")
+    def pause_auto(on: str = Form("1"), db: Session = Depends(get_db)):
+        set_setting(db, "auto_paused", "1" if on == "1" else "0")
+        db.commit()
+        return RedirectResponse("/sms/score", status_code=303)
 
     @router.get("/settings")
     def settings_page(request: Request, db: Session = Depends(get_db)):

@@ -85,7 +85,8 @@ def _setting(db, key: str) -> str:
 def _examples(db, recent: int = 25, older_corrections: int = 40) -> str:
     """Tal's newest decisions, plus older ones where he changed the draft or said why
     (so a correction isn't forgotten after 25 more replies). Newest first."""
-    rows = (db.query(SmsItem).filter(SmsItem.decided_at.isnot(None), SmsItem.kind == "reply")
+    rows = (db.query(SmsItem).filter(SmsItem.decided_at.isnot(None), SmsItem.kind == "reply",
+                                     SmsItem.decided_by != "Claude (alone)")  # learn from Tal, not from itself
             .order_by(SmsItem.decided_at.desc()).limit(1000).all())
     rows = rows[:recent] + [r for r in rows[recent:] if r.note or (counts(r) and changes(r))][:older_corrections]
     out = []
