@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.models import SmsItem
+from app.sms_score import TYPES, changes, counts
 
 FAST_MODEL = "claude-haiku-5-5"
 SMART_MODEL = "claude-opus-5-5"
@@ -29,8 +30,11 @@ SURE_ENOUGH = 85  # Haiku's confidence needed to skip the second step
 LabelChoice = Literal["keep", "Not interested", "Wrong Number", "Do Not Call", "Low", "Medium", "Lead", "High", "Nurture"]
 WorkflowChoice = Literal["none", "1 Months", "3 Months", "6 Months", "12 Months"]
 
+TypeChoice = Literal[tuple(TYPES)]
+
 
 class Draft(BaseModel):
+    type: TypeChoice = Field(description="What the seller's newest message is. " + "; ".join(f"{k}: {v}" for k, v in TYPES.items()))
     case: str = Field(description="Short name of the playbook case, e.g. 'Who is this', 'Wrong number', 'Not now (timing)'. 'Not covered' if none fits.")
     confidence: int = Field(description="0-100: how sure you are this is the right case and the right reply.")
     needs_tal: bool = Field(description="True if the playbook doesn't clearly cover this, or there is any doubt at all.")
@@ -78,10 +82,12 @@ def _setting(db, key: str) -> str:
     return get_setting(db, key)
 
 
-def _examples(db, limit: int = 25) -> str:
-    """Tal's recent decisions, newest first, as short examples."""
+def _examples(db, recent: int = 25, older_corrections: int = 40) -> str:
+    """Tal's newest decisions, plus older ones where he changed the draft or said why
+    (so a correction isn't forgotten after 25 more replies). Newest first."""
     rows = (db.query(SmsItem).filter(SmsItem.decided_at.isnot(None), SmsItem.kind == "reply")
-            .order_by(SmsItem.decided_at.desc()).limit(limit).all())
+            .order_by(SmsItem.decided_at.desc()).limit(1000).all())
+    rows = rows[:recent] + [r for r in rows[recent:] if r.note or (counts(r) and changes(r))][:older_corrections]
     out = []
     for r in rows:
         convo = json.loads(r.conversation or "[]")
@@ -95,6 +101,8 @@ def _examples(db, limit: int = 25) -> str:
             line += f" label={r.final_label}"
         if r.final_workflow:
             line += f" workflow={r.final_workflow}"
+        if counts(r):
+            line += " (changed the draft)" if changes(r) else " (approved the draft as it was)"
         if r.note:
             line += f"\n  Tal's why: {r.note}"
         out.append(line)
@@ -155,6 +163,7 @@ def draft_for(db, item: SmsItem) -> None:
         d = _ask(client, SMART_MODEL, "medium", system, user)
         model = SMART_MODEL
         d.needs_tal = True  # unusual cases always wait for Tal
+    item.draft_type = d.type
     item.draft_case = d.case[:255]
     item.draft_reason = d.reason
     item.draft_reply = d.reply.strip()

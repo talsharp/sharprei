@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "_finance_macros.html" as fx %}
+{% block title %}SMS Inbox score{% endblock %}
+{% block content %}
+<style>
+  .sc-type { padding: 12px 0; border-top: 1px solid #ECEEF2; }
+  .sc-type:first-of-type { border-top: 0; }
+  .sc-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .sc-bar { height: 8px; border-radius: 4px; background: #E9ECF2; margin: 8px 0 4px; overflow: hidden; }
+  .sc-bar div { height: 100%; background: #2E8B57; }
+  .sc-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #EEF1F6; color: #445; }
+  .sc-tag.ok { background: #E4F5EA; color: #1E6B3A; }
+  .sc-edit { padding: 12px 0; border-top: 1px solid #ECEEF2; font-size: 14px; }
+  .sc-edit:first-of-type { border-top: 0; }
+  .sc-edit .from, .sc-edit .to { white-space: pre-wrap; padding: 6px 10px; border-radius: 8px; margin-top: 4px; }
+  .sc-edit .from { background: #F6F2F2; } .sc-edit .to { background: #EAF6EE; }
+</style>
+<div class="top-actions">
+  {{ fx.page_header("SMS Inbox score", "How often the drafts match what you decide") }}
+  <a href="/sms" class="button secondary small">← Inbox</a>
+</div>
+
+<div class="card">
+  {% if s.total %}
+  <b style="font-size:18px;">{{ s.same }} of {{ s.total }}</b> drafts approved with no change.
+  {% else %}
+  <b>No score yet.</b> It starts with the first reply you decide in the inbox.
+  {% endif %}
+  <p class="muted" style="margin:6px 0 0;">When a type reaches {{ s.target }} in a row with no change, you can decide if it may run without you. Until then, and until you say so, every reply waits for you.</p>
+</div>
+
+{% if s.types %}
+<h3 style="margin:22px 0 8px;">By type of reply</h3>
+<div class="card">
+  {% for t in s.types %}
+  <div class="sc-type">
+    <div class="sc-head">
+      <div><b>{{ t.name }}</b> <span class="muted" style="font-size:12px;">{{ types[t.name] }}</span></div>
+      {% if t.always_tal %}<span class="sc-tag">always yours</span>{% elif t.ready %}<span class="sc-tag ok">ready for you to decide</span>{% endif %}
+    </div>
+    {% if not t.always_tal %}<div class="sc-bar"><div style="width: {{ t.bar }}%;"></div></div>{% endif %}
+    <span class="muted" style="font-size:13px;">{% if not t.always_tal %}{{ t.streak }} in a row out of {{ s.target }} · {% endif %}{{ t.same }} of {{ t.total }} with no change</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% if s.unseen and s.total %}<p class="muted" style="font-size:13px;">No replies yet: {{ s.unseen|join(', ') }}.</p>{% endif %}
+
+<h3 style="margin:22px 0 8px;">What you changed</h3>
+<div class="card">
+  {% for e in s.edited %}
+  <div class="sc-edit">
+    <b>{{ e.i.name }}</b> <span class="sc-tag">{{ e.type }}</span>
+    {% for what, before, after in e.changes %}
+    <div style="margin-top:8px;"><span class="muted">{{ what }}</span>
+      <div class="from">{{ before }}</div><div class="to">{{ after }}</div></div>
+    {% endfor %}
+    {% if e.i.note %}<p style="margin:8px 0 0;"><b>Why:</b> {{ e.i.note }}</p>{% endif %}
+  </div>
+  {% else %}<p class="muted" style="margin:0;">Nothing yet.</p>{% endfor %}
+</div>
+<p class="muted" style="font-size:12px;">Skip and Stop tracking don't count. Any change to the text, label or workflow counts, even a small one.</p>
+{% endblock %}

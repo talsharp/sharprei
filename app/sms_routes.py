@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app import config, sms_inbox
+from app import config, sms_inbox, sms_score
 from app.audit import current_user_email
 from app.database import get_db
 from app.models import SmsItem, SmsStoppedContact
@@ -204,6 +204,12 @@ def build_router(templates: Jinja2Templates) -> APIRouter:
         db.add(item)
         db.commit()
         return RedirectResponse("/sms", status_code=303)
+
+    @router.get("/score")
+    def score_page(request: Request, db: Session = Depends(get_db)):
+        return templates.TemplateResponse("sms_score.html", {
+            "request": request, "active": "sms_inbox", "s": sms_score.score(db), "types": sms_score.TYPES,
+        })
 
     @router.get("/settings")
     def settings_page(request: Request, db: Session = Depends(get_db)):

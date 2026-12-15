@@ -1230,6 +1230,7 @@ class SmsItem(Base):
     newest_msg_id: Mapped[str] = mapped_column(String(120), default="")
     last_incoming_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     # Claude's suggestion
+    draft_type: Mapped[str] = mapped_column(String(60), default="", server_default="")  # fixed list in app/sms_score.py
     draft_case: Mapped[str] = mapped_column(String(255), default="")
     draft_reason: Mapped[str] = mapped_column(Text, default="")
     draft_reply: Mapped[str] = mapped_column(Text, default="")
