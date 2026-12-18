@@ -55,22 +55,35 @@ def paused(db) -> bool:
     return sms_inbox.get_setting(db, "auto_paused") == "1"
 
 
+# Our price question. The seller's answer to it always goes to Tal (playbook).
+PRICE_QUESTION = "what number would make sense"
+
+
 def why_wait(db, item: SmsItem) -> str:
-    """Empty = Claude may handle this one alone. Otherwise, why it waits for Tal."""
+    """Empty = Claude may handle this one alone. Otherwise, why it waits for Tal.
+    A seller Tal trusted for a while (sms_inbox.trusted) skips the per-type switch,
+    the "still Low" and the "real conversation" checks, nothing else."""
     if paused(db):
         return "paused"
-    if item.draft_type not in picked(db):
+    trust = sms_inbox.trusted(db, item.contact_id)
+    if item.draft_type not in ALLOWED:
+        return "not a playbook case"
+    if item.draft_type not in picked(db) and not trust:
         return "type needs approval"
     if item.auto:
         return "Tal sent it back"
     if item.draft_error or item.draft_needs_tal or (item.draft_confidence or 0) < 85:
         return "not sure"
-    if json.loads(item.labels or "[]") != ["Low"]:
-        return "label already changed"
     convo = json.loads(item.conversation or "[]")
     ours = [m["text"] for m in convo if m["dir"] == "out" and m.get("source") != "campaign"]
-    if len(ours) > MAX_OWN_TEXTS:
-        return "already in a conversation"
+    if trust:
+        if item.draft_type == "Names a price" or (ours and PRICE_QUESTION in ours[-1].lower()):
+            return "price answer: Tal reviews"
+    else:
+        if json.loads(item.labels or "[]") != ["Low"]:
+            return "label already changed"
+        if len(ours) > MAX_OWN_TEXTS:
+            return "already in a conversation"
     allowed = ALLOWED[item.draft_type]
     if item.draft_reply:
         if allowed != TEXT:
@@ -99,7 +112,8 @@ def handle(db, item: SmsItem) -> bool:
     item.decided_at = item.updated_at = datetime.utcnow()
     if item.draft_reply:
         item.status = "approved"
-        item.send_after = sms_inbox.pick_send_time(item.last_incoming_at)
+        weekends = bool(sms_inbox.trusted(db, item.contact_id).get("weekends"))
+        item.send_after = sms_inbox.pick_send_time(item.last_incoming_at, weekends=weekends)
         item.result = "will send " + sms_inbox.et_text(item.send_after)
         db.commit()
         return True

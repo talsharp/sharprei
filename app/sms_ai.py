@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.models import SmsItem
+from app.sms_inbox import NO_REPLY_WORKFLOWS, WORKFLOWS, rated_10
 from app.sms_score import TYPES, changes, counts
 
 FAST_MODEL = "claude-haiku-5-5"
@@ -28,7 +29,7 @@ SMART_MODEL = "claude-opus-5-5"
 SURE_ENOUGH = 85  # Haiku's confidence needed to skip the second step
 
 LabelChoice = Literal["keep", "Not interested", "Wrong Number", "Do Not Call", "Low", "Medium", "Lead", "High", "Nurture"]
-WorkflowChoice = Literal["none", "1 Months", "3 Months", "6 Months", "12 Months"]
+WorkflowChoice = Literal[tuple(["none"] + WORKFLOWS)]
 
 TypeChoice = Literal[tuple(TYPES)]
 
@@ -170,6 +171,9 @@ def draft_for(db, item: SmsItem) -> None:
     item.draft_reply = d.reply.strip()
     item.draft_label = "" if d.label == "keep" else d.label
     item.draft_workflow = "" if d.workflow == "none" else d.workflow
+    if item.draft_workflow in NO_REPLY_WORKFLOWS and rated_10(item.conversation):
+        item.draft_workflow = ""  # Tal's rule: rated the house 10 -> no follow-up workflow
+        d.reason += " (No follow-up workflow: they rated the house 10.)"
     item.draft_confidence = max(0, min(100, int(d.confidence)))
     item.draft_model = model
     item.draft_needs_tal = bool(d.needs_tal)

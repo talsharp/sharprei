@@ -41,7 +41,11 @@ BLOCKED_DAYS = {
 }
 LABELS = ["Not interested", "Wrong Number", "Do Not Call", "Low", "Medium", "Lead", "High", "Nurture"]
 NO_TEXT_LABELS = {"Do Not Call", "Wrong Number"}
-WORKFLOWS = ["1 Months", "3 Months", "6 Months", "12 Months"]
+WORKFLOWS = ["House Rate - No Reply", "Timeframe - No Reply", "Price - No Reply",
+             "1 Month", "3 Months", "6 Months", "12 Months"]  # exact names in Smarter Contact
+# Follow-ups for a seller who goes quiet after one of our 3 questions (2026-12-17).
+# A seller who rated the house 10 isn't added (Tal's rule).
+NO_REPLY_WORKFLOWS = WORKFLOWS[:3]
 # Contacts with these labels are Tal's now: the inbox leaves them alone.
 TAL_LABELS = {"Lead"}
 LOOP_SECONDS = 15
@@ -72,6 +76,37 @@ def in_window(now_utc: Optional[datetime] = None) -> bool:
     return n.weekday() < 5 and 9 <= n.hour <= 17 and n.strftime("%Y-%m-%d") not in BLOCKED_DAYS
 
 
+def trusted(db, contact_id: str) -> dict:
+    """Tal's one-off OK for a single seller (setting "trusted_contacts", a JSON list
+    of {"contact_id", "until" (UTC ISO), "weekends": bool}; kept in the database
+    because the code is public). While it lasts, playbook replies to that seller go
+    out without his approval. Empty dict = no such OK."""
+    try:
+        rows = json.loads(get_setting(db, "trusted_contacts") or "[]")
+    except ValueError:
+        return {}
+    now = datetime.utcnow().isoformat()
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and r.get("contact_id") == contact_id and str(r.get("until", "")) > now:
+            return r
+    return {}
+
+
+def weekend_ok(now_utc: datetime, last_incoming_utc: Optional[datetime]) -> bool:
+    """Tal's weekend exception (only for a trusted seller with "weekends"): Saturday
+    or Sunday 9:00-17:59 ET, only on the same day the seller texted us."""
+    if not last_incoming_utc:
+        return False
+    n = now_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(ET)
+    sent = last_incoming_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(ET)
+    return (n.weekday() >= 5 and 9 <= n.hour <= 17 and n.date() == sent.date()
+            and n.strftime("%Y-%m-%d") not in BLOCKED_DAYS)
+
+
+def can_send(now_utc: datetime, last_incoming_utc: Optional[datetime] = None, weekends: bool = False) -> bool:
+    return in_window(now_utc) or (weekends and weekend_ok(now_utc, last_incoming_utc))
+
+
 def next_window_start(now_utc: datetime) -> datetime:
     """Next business day 9:00-9:30 ET (random minute), as naive UTC."""
     n = now_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(ET)
@@ -84,13 +119,18 @@ def next_window_start(now_utc: datetime) -> datetime:
     return start.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
 
 
-def pick_send_time(last_incoming_utc: Optional[datetime], now_utc: Optional[datetime] = None) -> datetime:
+def pick_send_time(last_incoming_utc: Optional[datetime], now_utc: Optional[datetime] = None,
+                   weekends: bool = False) -> datetime:
     """60-120 s after the seller's last message (varied), never before now; moved
     to the next business morning when that falls outside sending hours."""
     now = now_utc or datetime.utcnow()
     at = (last_incoming_utc or now) + timedelta(seconds=random.randint(60, 120))
     at = max(at, now)
-    if not in_window(at):
+    if not can_send(at, last_incoming_utc, weekends):
+        nine = at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ET).replace(hour=9, minute=0, second=0, microsecond=0)
+        nine = (nine + timedelta(seconds=random.randint(60, 29 * 60))).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+        if weekends and nine > at and can_send(nine, last_incoming_utc, weekends):
+            return nine  # texted us early on Saturday/Sunday: reply that morning
         at = next_window_start(at)
     return at
 
@@ -232,11 +272,37 @@ def enroll(contact_id: str, name: str, workflow: str) -> str:
         if s != 200 or contact_name(c) != name or c.get("opt_out"):
             return "workflow NOT added: contact changed or opted out"
         s, cur = SC.call("GET", f"/contacts/v1/{contact_id}/enrollments")
-        already = [x.get("resource_name") for x in (cur.get("items", []) if s == 200 else [])]
+        if s != 200:
+            return f"workflow NOT added: couldn't read the contact's workflows ({s})"
+        already = cur.get("items", [])
+        if workflow in NO_REPLY_WORKFLOWS:
+            # A seller who answered moves on to the next No Reply workflow: take them out
+            # of the old one first (a reply already stopped its texts). Never the long drips.
+            for x in [x for x in already if x.get("resource_name") in NO_REPLY_WORKFLOWS]:
+                s, _ = SC.call("DELETE", f"/workflows/v1/{x.get('resource_id')}/enrollments/{contact_id}")
+                if s not in (200, 204):
+                    return f"workflow NOT added: couldn't remove from {x.get('resource_name')} ({s})"
+                already.remove(x)
         if already:
-            return "workflow NOT added: already in " + ", ".join(already)
+            return "workflow NOT added: already in " + ", ".join(x.get("resource_name", "?") for x in already)
         s, _ = SC.call("POST", f"/workflows/v1/{w['id']}/enrollments", {"contact_id": contact_id})
         return f"added to {workflow}" if s in (200, 201) else f"workflow FAILED {s}"
+
+
+def rated_10(conversation: str) -> bool:
+    """True if the seller answered our condition question (1 to 10) with a 10 and
+    no lower number. Anything else (no answer, 9, "9 or 10") is False."""
+    import re
+    nums, after_question = [], False
+    for m in json.loads(conversation or "[]"):
+        if m["dir"] == "out":
+            if after_question and nums:
+                break
+            after_question = "1 to 10" in m["text"] and "condition" in m["text"].lower()
+        elif after_question:
+            nums += [int(n) for n in re.findall(r"(?<![\d.,$])\d{1,2}(?!\d|,\d|%|\s*k\b)", m["text"], re.I)]
+    nums = [n for n in nums if 1 <= n <= 10]
+    return 10 in nums and min(nums) == 10
 
 
 def apply_after(item: SmsItem) -> str:
@@ -251,10 +317,14 @@ def apply_after(item: SmsItem) -> str:
     return "; ".join(out)
 
 
-def send_now(item: SmsItem) -> str:
-    """Final checks, then send. Returns SENT ... / NOT SENT: why / RETRY n / FAILED."""
+def send_now(item: SmsItem, weekends: bool = False) -> str:
+    """Final checks, then send. Returns SENT ... / NOT SENT: why / RETRY n / FAILED.
+    weekends=True only for a seller Tal trusted with the weekend exception."""
+    def window_open() -> bool:
+        return can_send(datetime.utcnow(), item.last_incoming_at, weekends)
+
     with _lock:
-        if not in_window():
+        if not window_open():
             return "NOT SENT: outside sending hours"
         s, c = SC.call("GET", f"/contacts/v1/{item.contact_id}")
         if s != 200:
@@ -274,7 +344,7 @@ def send_now(item: SmsItem) -> str:
         text = item.final_reply.strip()
         if any((x.get("content") or "").replace("\r\n", "\n").strip() == text for x in msgs):
             return "NOT SENT: same text already in the conversation"
-        if not in_window():
+        if not window_open():
             return "NOT SENT: outside sending hours"
         s, res = SC.call("POST", f"/contacts/v1/{item.contact_id}/messages", {"content": text})
         if s == 201:
@@ -399,12 +469,13 @@ def send_due(db) -> None:
     due = (db.query(SmsItem).filter(SmsItem.status == "approved", SmsItem.send_after <= datetime.utcnow())
            .order_by(SmsItem.send_after).all())
     for item in due:
-        if not in_window():
+        weekends = bool(trusted(db, item.contact_id).get("weekends"))
+        if not can_send(datetime.utcnow(), item.last_incoming_at, weekends):
             item.send_after = next_window_start(datetime.utcnow())
             db.commit()
             continue
         try:
-            r = send_now(item)
+            r = send_now(item, weekends)
         except Exception as e:
             r = f"FAILED: {e}"
         item.updated_at = datetime.utcnow()
